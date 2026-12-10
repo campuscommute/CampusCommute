@@ -20,9 +20,10 @@ import HowItWorksPage from './pages/HowItWorksPage';
 import WomenOnlyPage from './pages/WomenOnlyPage';
 import MessagesPage from './pages/MessagesPage';
 import SupportPage from './pages/SupportPage';
+import TrackingPage from './pages/TrackingPage';
 
 // ─── Pages that hide the top navbar ─────────────────────────────────────────
-const FULLSCREEN_PAGES = ['/live-ride'];
+const FULLSCREEN_PAGES = ['/live-ride', '/track'];
 
 // ─── Route guard: requires auth, shows modal if not logged in ────────────────
 function ProtectedRoute({ children, requireAdmin = false }) {
@@ -188,6 +189,11 @@ function AppRoutes() {
       path: '/support',
       element: <PageWrapper><SupportPage /></PageWrapper>,
     },
+    // Public live tracking — no login needed, anyone with the link can view
+    {
+      path: '/track/:token',
+      element: <TrackingPage />,
+    },
 
     // Catch-all
     { path: '*', element: <PageWrapper><LandingPage /></PageWrapper> },
@@ -197,7 +203,7 @@ function AppRoutes() {
 // ─── Root app ─────────────────────────────────────────────────────────────────
 export default function App() {
   const location   = useLocation();
-  const isFullscreen = FULLSCREEN_PAGES.includes(location.pathname);
+  const isFullscreen = FULLSCREEN_PAGES.some(p => location.pathname.startsWith(p));
   const isAdmin      = location.pathname === '/admin';
 
   return (

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  AlertTriangle, ArrowRight, ChevronDown, ChevronUp,
+  AlertTriangle, ChevronUp,
   MapPin, Navigation, Phone, Share2, X, Wifi, WifiOff
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import Button from '../components/ui/Button';
 import Avatar from '../components/ui/Avatar';
+import ShareLocationSheet from '../components/rides/ShareLocationSheet';
 
 // ─── Animated Map — shows car moving along route ──────────────────────────────
 function LiveMap({ from, to, driverLat, driverLng, hasLiveLocation }) {
@@ -113,6 +114,7 @@ export default function LiveRidePage() {
   const [cardExpanded, setCardExpanded] = useState(true);
   const [sosActive,    setSosActive]    = useState(false);
   const [detailsOpen,  setDetailsOpen]  = useState(false);
+  const [shareOpen,    setShareOpen]    = useState(false);  // share location sheet
   const [driverLat,    setDriverLat]    = useState(null);
   const [driverLng,    setDriverLng]    = useState(null);
   const [locationSharing, setLocationSharing] = useState(false);
@@ -361,17 +363,16 @@ export default function LiveRidePage() {
               className="overflow-hidden"
             >
               <div className="flex gap-3 pt-4 pb-5">
-                {!isDriver && (
-                  <Button
-                    variant="ghost"
-                    size="md"
-                    icon={<Share2 size={16} />}
-                    onClick={handleShare}
-                    className="flex-1 bg-surface-800 text-white hover:bg-surface-700 rounded-2xl"
-                  >
-                    Share
-                  </Button>
-                )}
+                {/* Share live location — both driver and passenger */}
+                <Button
+                  variant="ghost"
+                  size="md"
+                  icon={<Share2 size={16} />}
+                  onClick={() => setShareOpen(true)}
+                  className="flex-1 bg-surface-800 text-white hover:bg-surface-700 rounded-2xl"
+                >
+                  Share Location
+                </Button>
                 <motion.button
                   onClick={handleSOS}
                   whileHover={{ scale: 1.05 }}
@@ -449,6 +450,15 @@ export default function LiveRidePage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Share Location Sheet */}
+      <ShareLocationSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        rideId={ride?.id ?? null}
+        bookingId={booking?.id ?? null}
+        ownerRole={isDriver ? 'driver' : 'passenger'}
+      />
 
       {/* SOS overlay */}
       <AnimatePresence>
