@@ -41,8 +41,10 @@ export default function LocationInput({
     }
     setLoading(true);
     const controller = new AbortController();
+    // Sanitise: trim and limit to 100 chars to prevent oversized queries
+    const safeQuery = debouncedQuery.trim().slice(0, 100);
     fetch(
-      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(debouncedQuery)}&format=json&limit=6&countrycodes=in&addressdetails=1`,
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(safeQuery)}&format=json&limit=6&countrycodes=in&addressdetails=1`,
       {
         signal: controller.signal,
         headers: { 'Accept-Language': 'en' },

@@ -10,7 +10,23 @@ export default function RideDetailsModal({ ride, open, onClose, onRequest, onCou
   const toast = useToast();
 
   if (!ride) return null;
-  const { driver, from, to, time, date, seats, price, preference, duration, distance } = ride;
+
+  // Support both Supabase snake_case fields and legacy mock camelCase fields
+  const driver     = ride.driver;
+  const from       = ride.from_label   ?? ride.from;
+  const to         = ride.to_label     ?? ride.to;
+  const time       = ride.time;
+  const date       = ride.date
+    ? new Date(ride.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
+  const seats      = ride.available_seats ?? ride.seats;
+  const price      = ride.price_per_seat  ?? ride.price;
+  const preference = ride.preference;
+  const duration   = ride.duration;
+  const distance   = ride.distance;
+  const isVerified = driver?.is_verified  ?? driver?.verified ?? false;
+  const totalRides = driver?.total_rides  ?? driver?.totalRides ?? 0;
+  const rating     = driver?.rating;
 
   const handleShare = () => {
     toast('Ride link copied to clipboard!', 'success');
@@ -25,17 +41,23 @@ export default function RideDetailsModal({ ride, open, onClose, onRequest, onCou
     <Modal open={open} onClose={onClose} title="Ride Details" size="md" bottomSheet>
       {/* Driver info */}
       <div className="flex items-center gap-4 mb-6 p-4 bg-surface-50 rounded-2xl">
-        <Avatar name={driver?.name} size="lg" verified={driver?.verified} />
+        <Avatar name={driver?.name} size="lg" verified={isVerified} />
         <div className="flex-1">
-          <h3 className="font-bold text-surface-900 text-lg">{driver?.name}</h3>
+          <h3 className="font-bold text-surface-900 text-lg">{driver?.name ?? 'Driver'}</h3>
           <div className="flex items-center gap-2 flex-wrap mt-1">
-            {driver?.verified && <Badge variant="brand">🎓 Verified Student</Badge>}
-            <Badge variant="neutral">{driver?.college}</Badge>
+            {isVerified && <Badge variant="brand">Verified Student</Badge>}
+            {driver?.college && <Badge variant="neutral">{driver.college}</Badge>}
           </div>
           <div className="flex items-center gap-1 mt-2">
-            <Star size={13} className="text-amber-400" fill="currentColor" />
-            <span className="text-sm font-semibold text-surface-900">{driver?.rating}</span>
-            <span className="text-surface-400 text-xs">· {driver?.totalRides} rides</span>
+            {rating ? (
+              <>
+                <Star size={13} className="text-amber-400" fill="currentColor" />
+                <span className="text-sm font-semibold text-surface-900">{Number(rating).toFixed(1)}</span>
+              </>
+            ) : null}
+            {totalRides > 0 && (
+              <span className="text-surface-400 text-xs">{rating ? ' · ' : ''}{totalRides} rides</span>
+            )}
           </div>
         </div>
       </div>
@@ -95,12 +117,19 @@ export default function RideDetailsModal({ ride, open, onClose, onRequest, onCou
       </div>
 
       {/* Vehicle info */}
-      {driver?.vehicle && (
+      {(ride.vehicle_model || driver?.vehicle) && (
         <div className="bg-surface-50 rounded-2xl p-4 mb-5 flex items-center gap-3">
-          <span className="text-2xl">🚗</span>
+          <div className="w-10 h-10 rounded-xl bg-surface-100 flex items-center justify-center flex-shrink-0">
+            <span className="text-surface-600 text-lg">🚗</span>
+          </div>
           <div>
-            <p className="text-sm font-semibold text-surface-900">{driver.vehicle}</p>
-            <p className="text-xs text-surface-400">{driver.vehicleColor} · Verified</p>
+            <p className="text-sm font-semibold text-surface-900">
+              {ride.vehicle_model ?? driver?.vehicle}
+              {ride.vehicle_color ? ` · ${ride.vehicle_color}` : ''}
+            </p>
+            {ride.vehicle_plate && (
+              <p className="text-xs font-mono text-surface-500">{ride.vehicle_plate}</p>
+            )}
           </div>
         </div>
       )}

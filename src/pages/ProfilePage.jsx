@@ -8,7 +8,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
 import Avatar from '../components/ui/Avatar';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
@@ -288,7 +287,7 @@ function StatCard({ icon, value, label, delay }) {
 export default function ProfilePage() {
   const navigate  = useNavigate();
   const toast     = useToast();
-  const { profile, isAuthenticated, isVerified, signOut, refreshProfile } = useAuth();
+  const { profile, isAuthenticated, isVerified, signOut, refreshProfile, updateProfile } = useAuth();
 
   const [editOpen, setEditOpen]         = useState(false);
   const [notifications, setNotifications] = useState(
@@ -309,11 +308,10 @@ export default function ProfilePage() {
 
   const handlePrefToggle = async (key, val) => {
     try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ preferences: { ...profile?.preferences, [key]: val } })
-        .eq('id', profile?.id);
-      if (error) throw error;
+      // Use context updateProfile so the localStorage cache is updated too
+      await updateProfile({
+        preferences: { ...(profile?.preferences ?? {}), [key]: val },
+      });
       toast('Preference saved', 'success');
     } catch {
       toast('Could not save preference', 'error');

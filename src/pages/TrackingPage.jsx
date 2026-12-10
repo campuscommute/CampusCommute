@@ -161,6 +161,12 @@ export default function TrackingPage() {
 
     const load = async () => {
       try {
+        // Validate token format — should be 32 hex chars from gen_random_bytes(16)
+        if (!token || !/^[0-9a-f]{32}$/.test(token)) {
+          setError('This tracking link is invalid.');
+          return;
+        }
+
         const sess = await getTrackingSession(token);
 
         if (!sess) { setError('Tracking session not found or expired.'); return; }
@@ -182,7 +188,8 @@ export default function TrackingPage() {
         // Load breadcrumb pings
         const histPings = await getTrackingPings(sess.id, 50);
         setPings(histPings);
-      } catch (err) {
+      } catch {
+        // Never expose raw Supabase errors to anonymous viewers
         setError('Could not load tracking data. The link may be invalid or expired.');
       } finally {
         setLoading(false);

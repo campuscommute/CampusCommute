@@ -18,7 +18,7 @@ export default function Modal({
     full: 'max-w-2xl',
   };
 
-  // lock body scroll
+  // lock body scroll — always restore on unmount regardless of open state
   useEffect(() => {
     if (open) {
       document.body.style.overflow = 'hidden';

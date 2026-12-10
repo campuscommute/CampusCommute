@@ -91,7 +91,7 @@ export default function BookingModal({ ride, open, onClose }) {
               </div>
               <div className="flex items-center gap-4 text-xs text-surface-500 font-medium">
                 <span>🕐 {ride.time}</span>
-                <span>📅 {ride.date ? new Date(ride.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ride.date}</span>
+                <span>📅 {ride.date ? new Date(ride.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'}</span>
                 <span>👤 {ride.driver?.name}</span>
               </div>
             </div>
