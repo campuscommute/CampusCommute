@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, CheckCircle, Share2 } from 'lucide-react';
+import { ArrowRight, CheckCircle, MessageCircle, Share2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Modal from '../ui/Modal';
@@ -206,10 +206,11 @@ export default function BookingModal({ ride, open, onClose }) {
                   fullWidth
                   variant="ghost"
                   size="md"
+                  icon={<MessageCircle size={15} />}
                   onClick={() => { handleClose(); navigate(`/messages?userId=${ride.driver.id}`); }}
                   className="text-brand-600 bg-brand-50 border border-brand-100 hover:bg-brand-100"
                 >
-                  💬 Chat with Driver
+                  Chat with Driver
                 </Button>
               </motion.div>
             )}

@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, MessageCircle, Send } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Send, AlertCircle, Info } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   getConversation,
   getConversations,
+  getConversationCount,
   markAsRead,
   sendMessage,
   subscribeToConversation,
@@ -13,6 +14,8 @@ import { getProfile } from '../services/usersService';
 import { useAuth } from '../context/AuthContext';
 import Avatar from '../components/ui/Avatar';
 import { useToast } from '../components/ui/Toast';
+
+const MAX_MESSAGES = 100;
 
 // ─── Conversation list item ───────────────────────────────────────────────────
 function ConvoItem({ convo, active, onClick }) {
@@ -76,38 +79,53 @@ function ChatBubble({ message, isMine }) {
 }
 
 // ─── Chat window ─────────────────────────────────────────────────────────────
-function ChatWindow({ userId, otherId, otherProfile, onBack }) {
+function ChatWindow({ myId, otherId, otherProfile, onBack }) {
   const toast = useToast();
-  const [messages, setMessages] = useState([]);
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const bottomRef = useRef(null);
-  const inputRef  = useRef(null);
+  const [messages,  setMessages]  = useState([]);
+  const [text,      setText]      = useState('');
+  const [sending,   setSending]   = useState(false);
+  const [loading,   setLoading]   = useState(true);
+  const [msgCount,  setMsgCount]  = useState(0);
+  const bottomRef  = useRef(null);
+  const inputRef   = useRef(null);
 
-  // Load messages
+  // Load messages + count
   useEffect(() => {
-    if (!userId || !otherId) return;
+    if (!myId || !otherId) return;
     setLoading(true);
-    getConversation(userId, otherId)
-      .then(setMessages)
+
+    Promise.all([
+      getConversation(myId, otherId),
+      getConversationCount(myId, otherId),
+    ])
+      .then(([msgs, count]) => {
+        setMessages(msgs);
+        setMsgCount(count);
+      })
       .catch(() => toast('Could not load messages', 'error'))
       .finally(() => setLoading(false));
 
-    markAsRead(userId, otherId).catch(() => {});
-  }, [userId, otherId]);
+    markAsRead(myId, otherId).catch(() => {});
+  }, [myId, otherId]);
 
-  // Real-time subscription
+  // Realtime subscription
   useEffect(() => {
-    if (!userId || !otherId) return;
-    const channel = subscribeToConversation(userId, otherId, (newMsg) => {
-      setMessages(prev => [...prev, newMsg]);
-      markAsRead(userId, otherId).catch(() => {});
+    if (!myId || !otherId) return;
+    const channel = subscribeToConversation(myId, otherId, (newMsg) => {
+      setMessages(prev => {
+        // Trim from start if cap reached
+        const updated = [...prev, newMsg];
+        return updated.length > MAX_MESSAGES
+          ? updated.slice(updated.length - MAX_MESSAGES)
+          : updated;
+      });
+      setMsgCount(c => c + 1);
+      markAsRead(myId, otherId).catch(() => {});
     });
-    return () => channel.unsubscribe();
-  }, [userId, otherId]);
+    return () => { channel.unsubscribe(); };
+  }, [myId, otherId]);
 
-  // Auto-scroll to bottom
+  // Auto-scroll to bottom on new messages
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
@@ -115,15 +133,23 @@ function ChatWindow({ userId, otherId, otherProfile, onBack }) {
   const handleSend = async () => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+
     setSending(true);
     setText('');
     try {
       const msg = await sendMessage({
-        senderId:   userId,
+        senderId:   myId,
         receiverId: otherId,
         content:    trimmed,
       });
-      setMessages(prev => [...prev, msg]);
+      setMessages(prev => {
+        const updated = [...prev, msg];
+        // If cap was just exceeded, drop oldest messages from local state too
+        return updated.length > MAX_MESSAGES
+          ? updated.slice(updated.length - MAX_MESSAGES)
+          : updated;
+      });
+      setMsgCount(c => c + 1);
     } catch (err) {
       toast(err.message || 'Failed to send', 'error');
       setText(trimmed); // restore on failure
@@ -137,10 +163,14 @@ function ChatWindow({ userId, otherId, otherProfile, onBack }) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
   };
 
+  const remaining = MAX_MESSAGES - msgCount;
+  const nearCap   = remaining <= 20 && remaining >= 0;
+  const atCap     = remaining <= 0;
+
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3.5 border-b border-surface-100 bg-white">
+      <div className="flex items-center gap-3 px-4 py-3.5 border-b border-surface-100 bg-white flex-shrink-0">
         <button
           onClick={onBack}
           className="md:hidden w-9 h-9 flex items-center justify-center rounded-xl hover:bg-surface-100 transition-colors text-surface-600"
@@ -152,7 +182,40 @@ function ChatWindow({ userId, otherId, otherProfile, onBack }) {
           <p className="font-bold text-surface-900 text-sm">{otherProfile?.name ?? 'User'}</p>
           <p className="text-xs text-surface-400">{otherProfile?.college ?? ''}</p>
         </div>
+        {/* Message count indicator */}
+        <div className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
+          atCap   ? 'bg-red-50 text-red-600' :
+          nearCap ? 'bg-amber-50 text-amber-700' :
+                    'bg-surface-100 text-surface-500'
+        }`}>
+          {msgCount}/{MAX_MESSAGES}
+        </div>
       </div>
+
+      {/* Cap warning banner */}
+      <AnimatePresence>
+        {nearCap && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-medium flex-shrink-0 ${
+              atCap
+                ? 'bg-red-50 text-red-600 border-b border-red-100'
+                : 'bg-amber-50 text-amber-700 border-b border-amber-100'
+            }`}
+          >
+            {atCap
+              ? <AlertCircle size={13} className="flex-shrink-0" />
+              : <Info size={13} className="flex-shrink-0" />
+            }
+            {atCap
+              ? 'Conversation limit reached (100 messages). Oldest messages are removed when new ones are sent.'
+              : `${remaining} messages remaining in this conversation before oldest are removed.`
+            }
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-4 bg-surface-50">
@@ -174,7 +237,7 @@ function ChatWindow({ userId, otherId, otherProfile, onBack }) {
               <ChatBubble
                 key={msg.id}
                 message={msg}
-                isMine={msg.sender_id === userId}
+                isMine={msg.sender_id === myId}
               />
             ))}
             <div ref={bottomRef} />
@@ -183,7 +246,7 @@ function ChatWindow({ userId, otherId, otherProfile, onBack }) {
       </div>
 
       {/* Input */}
-      <div className="px-4 py-3 bg-white border-t border-surface-100">
+      <div className="px-4 py-3 bg-white border-t border-surface-100 flex-shrink-0">
         <div className="flex items-end gap-2">
           <textarea
             ref={inputRef}
@@ -192,6 +255,7 @@ function ChatWindow({ userId, otherId, otherProfile, onBack }) {
             onKeyDown={handleKeyDown}
             placeholder="Type a message…"
             rows={1}
+            maxLength={1000}
             className="flex-1 px-4 py-3 rounded-2xl bg-surface-50 border border-surface-100 text-surface-900 text-sm
                        font-medium placeholder:text-surface-300 resize-none focus:outline-none
                        focus:ring-2 focus:ring-brand-200 focus:border-brand-300 transition-all
@@ -207,7 +271,10 @@ function ChatWindow({ userId, otherId, otherProfile, onBack }) {
                        disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0
                        hover:bg-brand-700 transition-colors"
           >
-            <Send size={18} />
+            {sending
+              ? <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              : <Send size={18} />
+            }
           </motion.button>
         </div>
         <p className="text-[11px] text-surface-400 mt-1.5 pl-1">Enter to send · Shift+Enter for new line</p>
@@ -222,23 +289,24 @@ export default function MessagesPage() {
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Use profile.id (stable) rather than user.id (anon session uid that may differ)
-  const myProfileId = profile?.id ?? user?.id;
+  // Always use profile.id as the stable identity for messages
+  // Fall back to user.id only if profile hasn't loaded yet
+  const myId = profile?.id ?? user?.id ?? null;
 
-  const [convos,      setConvos]      = useState([]);
+  const [convos,        setConvos]        = useState([]);
   const [convosLoading, setConvosLoading] = useState(true);
-  const [activeId,    setActiveId]    = useState(searchParams.get('userId') || null);
-  const [otherProfile, setOtherProfile] = useState(null);
+  const [activeId,      setActiveId]      = useState(searchParams.get('userId') || null);
+  const [otherProfile,  setOtherProfile]  = useState(null);
 
   // Load conversation list
   useEffect(() => {
-    if (!myProfileId) return;
+    if (!myId) { setConvosLoading(false); return; }
     setConvosLoading(true);
-    getConversations(myProfileId)
-      .then(data => setConvos(data.map(c => ({ ...c, myId: myProfileId }))))
+    getConversations(myId)
+      .then(data => setConvos(data.map(c => ({ ...c, myId }))))
       .catch(() => toast('Could not load conversations', 'error'))
       .finally(() => setConvosLoading(false));
-  }, [myProfileId]);
+  }, [myId]);
 
   // Load other user's profile when activeId changes
   useEffect(() => {
@@ -260,8 +328,20 @@ export default function MessagesPage() {
     setSearchParams({});
   };
 
-  const showList = !activeId;
-  const showChat = !!activeId;
+  // Not signed in
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-surface-50 pt-20 pb-28 sm:pb-0 flex items-center justify-center">
+        <div className="text-center px-6">
+          <div className="w-16 h-16 rounded-3xl bg-surface-100 flex items-center justify-center mx-auto mb-4">
+            <MessageCircle size={28} className="text-surface-300" />
+          </div>
+          <p className="font-bold text-surface-700 mb-1">Sign in to view messages</p>
+          <p className="text-sm text-surface-400">Messages between riders and drivers appear here.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-surface-50 pt-20 pb-28 sm:pb-0">
@@ -274,7 +354,7 @@ export default function MessagesPage() {
             flex-col w-full md:w-80 border-r border-surface-100 flex-shrink-0
           `}>
             {/* Sidebar header */}
-            <div className="px-5 py-4 border-b border-surface-100">
+            <div className="px-5 py-4 border-b border-surface-100 flex-shrink-0">
               <h1 className="text-xl font-black text-surface-950">Messages</h1>
               <p className="text-xs text-surface-400 mt-0.5">Your ride conversations</p>
             </div>
@@ -299,7 +379,7 @@ export default function MessagesPage() {
                     <MessageCircle size={24} className="text-surface-300" />
                   </div>
                   <p className="font-semibold text-surface-600 text-sm">No conversations yet</p>
-                  <p className="text-xs text-surface-400">Book a ride and message your driver!</p>
+                  <p className="text-xs text-surface-400">Book a ride and message your driver to start a conversation.</p>
                 </div>
               ) : (
                 <div className="divide-y divide-surface-50">
@@ -317,10 +397,10 @@ export default function MessagesPage() {
           </div>
 
           {/* ── Chat window ── */}
-          <div className={`flex-1 flex-col ${activeId ? 'flex' : 'hidden md:flex'}`}>
-            {showChat && user && activeId ? (
+          <div className={`flex-1 flex-col ${activeId ? 'flex' : 'hidden md:flex'} min-w-0`}>
+            {activeId && myId ? (
               <ChatWindow
-                userId={myProfileId}
+                myId={myId}
                 otherId={activeId}
                 otherProfile={otherProfile}
                 onBack={closeConvo}

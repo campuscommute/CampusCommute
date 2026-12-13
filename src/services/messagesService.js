@@ -1,7 +1,48 @@
 import { supabase } from '../lib/supabase';
 
+// ─── Conversation cap: max messages stored per conversation pair ───────────────
+const MAX_MESSAGES_PER_CONVERSATION = 100;
+
+// ─── Trim oldest messages if conversation exceeds the cap ─────────────────────
+// Called after every successful send. Deletes oldest messages to keep count ≤ 100.
+async function trimConversation(userA, userB) {
+  try {
+    // Count messages in this conversation
+    const { count } = await supabase
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .or(
+        `and(sender_id.eq.${userA},receiver_id.eq.${userB}),and(sender_id.eq.${userB},receiver_id.eq.${userA})`
+      );
+
+    const excess = (count ?? 0) - MAX_MESSAGES_PER_CONVERSATION;
+    if (excess <= 0) return;
+
+    // Fetch IDs of the oldest `excess` messages
+    const { data: oldest } = await supabase
+      .from('messages')
+      .select('id')
+      .or(
+        `and(sender_id.eq.${userA},receiver_id.eq.${userB}),and(sender_id.eq.${userB},receiver_id.eq.${userA})`
+      )
+      .order('created_at', { ascending: true })
+      .limit(excess);
+
+    if (!oldest?.length) return;
+
+    const ids = oldest.map(m => m.id);
+    await supabase.from('messages').delete().in('id', ids);
+  } catch {
+    // Best-effort — never block the UI for cleanup failures
+  }
+}
+
 // ─── Send a message ───────────────────────────────────────────────────────────
 export async function sendMessage({ senderId, receiverId, content, bookingId = null }) {
+  if (!senderId) throw new Error('Not signed in. Please sign in to send messages.');
+  if (!receiverId) throw new Error('Recipient not found.');
+  if (!content?.trim()) throw new Error('Message cannot be empty.');
+
   const { data, error } = await supabase
     .from('messages')
     .insert([{
@@ -16,7 +57,18 @@ export async function sendMessage({ senderId, receiverId, content, bookingId = n
       receiver:profiles!messages_receiver_id_fkey(id, name, avatar_url, is_verified)
     `)
     .single();
-  if (error) throw error;
+
+  if (error) {
+    // Surface a friendly message for the most common RLS failure
+    if (error.code === '42501' || error.message?.includes('row-level security')) {
+      throw new Error('Could not send message. Make sure you are signed in.');
+    }
+    throw error;
+  }
+
+  // Trim conversation in background — don't await so UI stays snappy
+  trimConversation(senderId, receiverId);
+
   return data;
 }
 
@@ -32,14 +84,15 @@ export async function getConversation(userId, otherId) {
     .or(
       `and(sender_id.eq.${userId},receiver_id.eq.${otherId}),and(sender_id.eq.${otherId},receiver_id.eq.${userId})`
     )
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: true })
+    .limit(MAX_MESSAGES_PER_CONVERSATION);  // never load more than the cap
+
   if (error) throw error;
   return data ?? [];
 }
 
 // ─── Get all conversations for a user (latest message per contact) ────────────
 export async function getConversations(userId) {
-  // Fetch all messages involving the user, ordered newest first
   const { data, error } = await supabase
     .from('messages')
     .select(`
@@ -89,7 +142,19 @@ export async function getUnreadCount(userId) {
   return count ?? 0;
 }
 
-// ─── Cleanup messages older than 30 days (called on app load) ────────────────
+// ─── Get conversation message count (for UI cap indicator) ───────────────────
+export async function getConversationCount(userA, userB) {
+  const { count, error } = await supabase
+    .from('messages')
+    .select('id', { count: 'exact', head: true })
+    .or(
+      `and(sender_id.eq.${userA},receiver_id.eq.${userB}),and(sender_id.eq.${userB},receiver_id.eq.${userA})`
+    );
+  if (error) return 0;
+  return count ?? 0;
+}
+
+// ─── Cleanup messages older than 30 days (best-effort on app load) ───────────
 export async function cleanupOldMessages() {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 30);
@@ -97,8 +162,9 @@ export async function cleanupOldMessages() {
     .from('messages')
     .delete()
     .lt('created_at', cutoff.toISOString());
-  // Silently ignore errors — cleanup is best-effort
 }
+
+// ─── Realtime: subscribe to new messages in a conversation ───────────────────
 export function subscribeToConversation(userId, otherId, onMessage) {
   return supabase
     .channel(`conversation:${[userId, otherId].sort().join('_')}`)
