@@ -512,7 +512,7 @@ function RideRow({ booking, index }) {
             size="sm"
             className="flex-1"
             icon={<Phone size={14} />}
-            onClick={() => driver?.id ? navigate(`/messages?userId=${driver.id}`) : toast("Contact not available", 'info')}
+            onClick={() => driver?.id ? navigate('/messages', { state: { contactId: driver.id, contactProfile: driver } }) : toast("Contact not available", 'info')}
           >
             Contact Driver
           </Button>

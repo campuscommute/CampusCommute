@@ -207,7 +207,7 @@ export default function BookingModal({ ride, open, onClose }) {
                   variant="ghost"
                   size="md"
                   icon={<MessageCircle size={15} />}
-                  onClick={() => { handleClose(); navigate(`/messages?userId=${ride.driver.id}`); }}
+                  onClick={() => { handleClose(); navigate('/messages', { state: { contactId: ride.driver.id, contactProfile: ride.driver } }); }}
                   className="text-brand-600 bg-brand-50 border border-brand-100 hover:bg-brand-100"
                 >
                   Chat with Driver
