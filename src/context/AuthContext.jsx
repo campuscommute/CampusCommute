@@ -159,17 +159,16 @@ export function AuthProvider({ children }) {
     if (cleanPhone.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
     if (!/^\d{4}$/.test(pin))     throw new Error('PIN must be 4 digits.');
 
-    // Load profile row — if multiple exist for the same phone, prefer admin role
+    // Load profile row — if multiple exist, prefer admin role
     const { data: profiles, error: profErr } = await supabase
       .from('profiles')
-      .select('id, phone, pin_hash, auth_id, role, name, email, college, gender')
+      .select('*')   // select all so we have full profile immediately
       .eq('phone', cleanPhone);
 
     if (profErr) throw new Error(profErr.message);
     if (!profiles || profiles.length === 0)
       throw new Error('No account found with this number. Please sign up first.');
 
-    // If multiple profiles found, pick the admin one, otherwise the first
     const prof = profiles.find(p => p.role === 'admin') ?? profiles[0];
 
     // Check if this phone is banned
@@ -180,32 +179,54 @@ export function AuthProvider({ children }) {
       throw new Error('Incorrect PIN. Please try again.');
     }
 
-    // Reuse existing session if it already belongs to this profile
+    // ── Reuse existing session if it matches this profile ──────────────────
     const { data: { session: existing } } = await supabase.auth.getSession();
-    if (existing?.user && (existing.user.id === prof.id || existing.user.id === prof.auth_id)) {
+    if (existing?.user && (
+      existing.user.id === prof.id ||
+      existing.user.id === prof.auth_id
+    )) {
       if (!prof.pin_hash) {
-        await supabase.from('profiles').update({ pin_hash: hashPin(pin, cleanPhone) }).eq('id', prof.id);
+        await supabase.from('profiles').update({
+          pin_hash: hashPin(pin, cleanPhone),
+        }).eq('id', prof.id);
       }
-      const fullProfile = await fetchProfile(existing.user.id);
-      return { session: existing, user: existing.user, profile: fullProfile };
+      // Use the full profile we already loaded — no need to re-fetch
+      setProfile(prof);
+      writeCachedProfile(prof);
+      return { session: existing, user: existing.user, profile: prof };
     }
 
-    // New anon session
+    // ── Create new anon session ────────────────────────────────────────────
     await supabase.auth.signOut();
     const { data: anonData, error: anonErr } = await supabase.auth.signInAnonymously();
     if (anonErr) throw new Error(anonErr.message);
 
     const newUid = anonData.user.id;
 
-    // Update auth_id so this session is linked to the profile
-    await supabase.from('profiles').update({
-      auth_id:  newUid,
-      ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, cleanPhone) }),
-    }).eq('id', prof.id);
+    // Update auth_id and WAIT for it to complete before doing anything else
+    const { error: updateErr } = await supabase
+      .from('profiles')
+      .update({
+        auth_id:  newUid,
+        ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, cleanPhone) }),
+      })
+      .eq('id', prof.id);
 
-    // Fetch full profile (with role) and cache it NOW — before
-    // onAuthStateChange fires — so isAdmin is correct immediately
-    const fullProfile = await fetchProfile(newUid);
+    if (updateErr) {
+      console.warn('auth_id update failed:', updateErr.message);
+    }
+
+    // Set the profile from what we already know (the full row fetched above)
+    // Don't re-fetch — avoids the race where auth_id update hasn't propagated
+    const fullProfile = { ...prof, auth_id: newUid };
+    setProfile(fullProfile);
+    writeCachedProfile(fullProfile);
+
+    // Trigger admin JWT refresh in background if needed
+    if (fullProfile.role === 'admin') {
+      supabase.auth.refreshSession().catch(() => {});
+    }
+
     return { ...anonData, profile: fullProfile };
   }, [fetchProfile]);
 

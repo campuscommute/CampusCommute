@@ -201,7 +201,7 @@ create trigger reports_updated_at
 -- ============================================================
 
 insert into storage.buckets (id, name, public)
-values ('unicommute', 'unicommute', false)
+values ('campus-commute', 'campus-commute', false)
 on conflict (id) do nothing;
 
 -- ============================================================
@@ -372,7 +372,7 @@ create policy "reports_admin_all"
 create policy "storage_insert_auth"
   on storage.objects for insert
   with check (
-    bucket_id = 'unicommute'
+    bucket_id = 'campus-commute'
     and auth.role() = 'authenticated'
   );
 
@@ -380,7 +380,7 @@ create policy "storage_insert_auth"
 create policy "storage_select_own"
   on storage.objects for select
   using (
-    bucket_id = 'unicommute'
+    bucket_id = 'campus-commute'
     and (
       auth.uid()::text = (storage.foldername(name))[1]
       or exists (
@@ -395,14 +395,14 @@ create policy "storage_select_own"
 create policy "storage_update_own"
   on storage.objects for update
   using (
-    bucket_id = 'unicommute'
+    bucket_id = 'campus-commute'
     and auth.role() = 'authenticated'
   );
 
 create policy "storage_admin_select"
   on storage.objects for select
   using (
-    bucket_id = 'unicommute'
+    bucket_id = 'campus-commute'
     and exists (
       select 1 from public.profiles
       where id = auth.uid() and role = 'admin'

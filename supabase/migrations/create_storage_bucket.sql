@@ -9,8 +9,8 @@
 -- Create bucket as public (images need to be viewable by admin)
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
-  'unicommute',
-  'unicommute',
+  'campus-commute',
+  'campus-commute',
   true,  -- public so URLs work directly in admin panel
   10485760,  -- 10MB max
   ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']
@@ -30,13 +30,13 @@ DROP POLICY IF EXISTS "storage_insert_driver" ON storage.objects;
 -- Anyone can read (bucket is public, URLs are direct)
 CREATE POLICY "storage_public_read"
   ON storage.objects FOR SELECT
-  USING (bucket_id = 'unicommute');
+  USING (bucket_id = 'campus-commute');
 
 -- Authenticated users can upload to their own folder
 CREATE POLICY "storage_insert_auth"
   ON storage.objects FOR INSERT
   WITH CHECK (
-    bucket_id = 'unicommute'
+    bucket_id = 'campus-commute'
     AND auth.role() IN ('authenticated', 'anon')
   );
 
@@ -44,9 +44,9 @@ CREATE POLICY "storage_insert_auth"
 CREATE POLICY "storage_update_own"
   ON storage.objects FOR UPDATE
   USING (
-    bucket_id = 'unicommute'
+    bucket_id = 'campus-commute'
     AND auth.role() IN ('authenticated', 'anon')
   );
 
 -- Verify bucket was created
--- SELECT id, name, public FROM storage.buckets WHERE id = 'unicommute';
+-- SELECT id, name, public FROM storage.buckets WHERE id = 'campus-commute';
