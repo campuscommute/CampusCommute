@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight, Bell, Camera, Car, CheckCircle,
   ChevronRight, Edit3, GraduationCap, Heart,
-  HelpCircle, Lock, LogOut, Mail, MapPin, Phone, Save,
+  HelpCircle, LayoutDashboard, Lock, LogOut, Mail, MapPin, Phone, Save,
   Shield, Star, TrendingUp, User, X
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -287,7 +287,7 @@ function StatCard({ icon, value, label, delay }) {
 export default function ProfilePage() {
   const navigate  = useNavigate();
   const toast     = useToast();
-  const { profile, isAuthenticated, isVerified, signOut, refreshProfile, updateProfile } = useAuth();
+  const { profile, isAuthenticated, isVerified, isAdmin, signOut, refreshProfile, updateProfile } = useAuth();
 
   const [editOpen, setEditOpen]         = useState(false);
   const [notifications, setNotifications] = useState(
@@ -509,6 +509,14 @@ export default function ProfilePage() {
 
         {/* ── Account ────────────────────────────────────────────────── */}
         <Section title="Account">
+          {isAdmin && (
+            <SectionRow
+              icon={<LayoutDashboard size={16} className="text-brand-600" />}
+              label="Admin Panel"
+              value="Manage users, rides, verifications and reports"
+              onClick={() => navigate('/admin')}
+            />
+          )}
           <SectionRow
             icon={<HelpCircle size={16} />}
             label="Help & Support"

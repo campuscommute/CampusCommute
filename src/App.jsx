@@ -80,8 +80,7 @@ function ProtectedRoute({ children, requireAdmin = false }) {
         setPromoting(true);
         setErr('');
         try {
-          // Call the security-definer DB function — bypasses RLS
-          // Run supabase/migrations/grant_admin_function.sql first if this fails
+          // First try the RPC function
           const { data, error } = await supabase.rpc('promote_self_to_admin');
           if (error) throw error;
           if (!data) throw new Error('Function returned false.');
@@ -89,7 +88,22 @@ function ProtectedRoute({ children, requireAdmin = false }) {
           setDone(true);
           setTimeout(() => window.location.reload(), 800);
         } catch (e) {
-          setErr(e.message);
+          // RPC failed — try direct update by profile ID as fallback
+          // This works if the RLS policy allows it or the function isn't deployed yet
+          const profileId = profile?.id;
+          if (profileId) {
+            const { error: directErr } = await supabase
+              .from('profiles')
+              .update({ role: 'admin' })
+              .eq('id', profileId);
+            if (!directErr) {
+              await refreshProfile();
+              setDone(true);
+              setTimeout(() => window.location.reload(), 800);
+              return;
+            }
+          }
+          setErr(e.message + ' — Run the SQL in Supabase manually.');
         } finally {
           setPromoting(false);
         }
@@ -131,9 +145,11 @@ function ProtectedRoute({ children, requireAdmin = false }) {
         <SelfPromote />
 
         <p className="text-surface-400 text-xs mt-6 max-w-xs">
-          If the button fails, run in Supabase SQL Editor:<br/>
-          <code className="bg-surface-100 px-1 rounded">UPDATE profiles SET role='admin' WHERE phone='{profile?.phone}';</code>
+          If the button fails, run this in Supabase SQL Editor:
         </p>
+        <code className="mt-2 bg-surface-100 text-surface-700 text-xs px-3 py-2 rounded-xl block max-w-xs text-left font-mono break-all">
+          UPDATE profiles SET role='admin' WHERE id='{profile?.id}';
+        </code>
       </div>
     );
   }
