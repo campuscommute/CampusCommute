@@ -173,14 +173,30 @@ function VerificationPanel() {
 
   const load = () => {
     setLoading(true);
+    // Select only base columns — ai_check_* columns are added by migration
+    // If the migration hasn't run yet, we still show all pending verifications
     supabase.from('profiles')
-      .select('id, name, college, enrollment_no, college_id_url, selfie_url, verification_status, gender, phone, created_at, ai_check_status, ai_check_detail, ai_face_confidence, ai_is_ai_generated')
+      .select('id, name, college, enrollment_no, college_id_url, selfie_url, verification_status, gender, phone, created_at')
       .eq('verification_status', 'pending')
-      .order('ai_check_status', { ascending: false }) // suspicious first
       .order('created_at', { ascending: false })
       .then(({ data, error }) => {
         if (error) toast(error.message, 'error');
-        else setRequests(data ?? []);
+        else {
+          // Try to also fetch AI columns if they exist (migration may not be run yet)
+          supabase.from('profiles')
+            .select('id, ai_check_status, ai_check_detail, ai_face_confidence, ai_is_ai_generated')
+            .eq('verification_status', 'pending')
+            .then(({ data: aiData }) => {
+              if (aiData) {
+                const aiMap = {};
+                aiData.forEach(r => { aiMap[r.id] = r; });
+                setRequests((data ?? []).map(r => ({ ...r, ...(aiMap[r.id] ?? {}) })));
+              } else {
+                setRequests(data ?? []);
+              }
+            })
+            .catch(() => setRequests(data ?? []));
+        }
       })
       .finally(() => setLoading(false));
   };
@@ -747,15 +763,29 @@ function SuspiciousPanel() {
 
   const load = () => {
     setLoading(true);
+    // Try querying ai_check_status — if column doesn't exist (migration not run), show empty
     supabase.from('profiles')
-      .select('id, name, phone, college, gender, is_verified, verification_status, created_at, ai_check_status, ai_check_detail, ai_face_confidence, ai_is_ai_generated, college_id_url, selfie_url')
-      .eq('ai_check_status', 'suspicious')
+      .select('id, name, phone, college, gender, is_verified, verification_status, created_at, college_id_url, selfie_url')
       .order('created_at', { ascending: false })
       .then(({ data, error }) => {
-        if (error) toast(error.message, 'error');
-        else setUsers(data ?? []);
+        if (error) { toast(error.message, 'error'); setLoading(false); return; }
+        // Now try to get AI columns — may fail if migration not run
+        supabase.from('profiles')
+          .select('id, ai_check_status, ai_check_detail, ai_face_confidence, ai_is_ai_generated')
+          .then(({ data: aiData, error: aiErr }) => {
+            if (aiErr || !aiData) {
+              // AI columns don't exist yet — show empty state with migration notice
+              setUsers([]);
+            } else {
+              const aiMap = {};
+              aiData.forEach(r => { aiMap[r.id] = r; });
+              const merged = (data ?? []).map(r => ({ ...r, ...(aiMap[r.id] ?? {}) }));
+              setUsers(merged.filter(u => u.ai_check_status === 'suspicious'));
+            }
+          })
+          .finally(() => setLoading(false));
       })
-      .finally(() => setLoading(false));
+      .catch(() => setLoading(false));
   };
 
   useEffect(() => { load(); }, []);
@@ -820,6 +850,12 @@ function SuspiciousPanel() {
           <CheckCircle size={40} className="text-green-400 mx-auto mb-3" />
           <p className="font-bold text-surface-700">No flagged users</p>
           <p className="text-surface-400 text-sm mt-1">All submitted selfies passed AI verification.</p>
+          <div className="mt-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-left">
+            <p className="text-xs font-bold text-amber-700 mb-1">Setup required</p>
+            <p className="text-xs text-amber-600 leading-relaxed">
+              To enable AI verification, run <code className="bg-amber-100 px-1 rounded font-mono">supabase/migrations/ai_verification.sql</code> in your Supabase SQL Editor. This adds the AI check columns to the profiles table.
+            </p>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -901,8 +937,10 @@ export default function AdminPage() {
       .then(({ count }) => setPendingVerif(count ?? 0));
     supabase.from('support_tickets').select('id', { count: 'exact', head: true }).eq('status', 'open')
       .then(({ count }) => setOpenTickets(count ?? 0));
+    // ai_check_status column only exists after running supabase/migrations/ai_verification.sql
     supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('ai_check_status', 'suspicious')
-      .then(({ count }) => setSuspiciousCount(count ?? 0));
+      .then(({ count }) => setSuspiciousCount(count ?? 0))
+      .catch(() => setSuspiciousCount(0)); // silently ignore if column doesn't exist yet
   }, []);
 
   const NAV_ITEMS = [
