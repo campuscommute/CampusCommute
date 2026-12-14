@@ -97,13 +97,23 @@ export async function reviewVerification(userId, action) {
     ...(action === 'approve' && { verified_at: new Date().toISOString() }),
   };
 
+  // Use maybeSingle() instead of single() — single() throws if 0 rows returned
+  // which happens when the admin RLS policy blocks the update
   const { data, error } = await supabase
     .from('profiles')
     .update(updates)
     .eq('id', userId)
     .select()
-    .single();
+    .maybeSingle();
+
   if (error) throw error;
+  // If data is null, the RLS policy blocked the update — session needs refresh
+  if (!data) {
+    throw new Error(
+      `Update blocked — your admin session may need refreshing. ` +
+      `Sign out and sign back in, then try again.`
+    );
+  }
   return data;
 }
 
