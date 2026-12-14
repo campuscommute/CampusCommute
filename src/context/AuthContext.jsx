@@ -3,19 +3,13 @@ import { supabase } from '../lib/supabase';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  AUTH — instant load via localStorage cache
-//  Strategy:
-//   1. On mount: read cached profile from localStorage immediately (sync, 0ms)
-//   2. Verify session in background (async)
-//   3. Hard 400ms timeout — if Supabase hasn't responded, show unauthenticated
-//   4. Profile cached in localStorage so repeat visits are instant
 // ─────────────────────────────────────────────────────────────────────────────
 
 const AuthContext  = createContext(null);
 const PROFILE_KEY  = 'cc_profile_cache';
 
-// ─── Admin phone list — phones that always get admin access regardless of DB role
+// ─── Admin phone list ─────────────────────────────────────────────────────────
 const ADMIN_PHONES = ['9220612315'];
-
 const isAdminPhone = (phone) => {
   if (!phone) return false;
   const clean = String(phone).replace(/\D/g, '');
@@ -28,21 +22,17 @@ const verifyPin = (pin, phone, hash) => {
   catch { return false; }
 };
 
-// Read/write profile cache
 const readCachedProfile  = ()  => { try { return JSON.parse(localStorage.getItem(PROFILE_KEY)); } catch { return null; } };
 const writeCachedProfile = (p) => { try { if (p) localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); else localStorage.removeItem(PROFILE_KEY); } catch {} };
 
 export function AuthProvider({ children }) {
-  // Seed from cache synchronously — instant first render
   const cached = readCachedProfile();
   const [user,    setUser]    = useState(null);
   const [profile, setProfile] = useState(cached);
   const [session, setSession] = useState(null);
-  // loading = false immediately if we have a cached profile — no spinner
   const [loading, setLoading] = useState(!cached);
 
   const fetchProfile = useCallback(async (userId) => {
-    // Single query — try id first, auth_id second using OR
     const { data } = await supabase
       .from('profiles')
       .select('*')
@@ -52,20 +42,17 @@ export function AuthProvider({ children }) {
     if (data) {
       setProfile(data);
       writeCachedProfile(data);
-
-      // If user is admin, force a JWT refresh so app_metadata.role
-      // is included in the token — needed for RLS admin policies
+      // If admin, refresh JWT so app_metadata.role claim is current
       if (data.role === 'admin') {
-        supabase.auth.refreshSession().catch(() => {});
+        supabase.auth.refreshSession().then(({ data: refreshed }) => {
+          if (refreshed?.session) setSession(refreshed.session);
+        }).catch(() => {});
       }
     }
     return data;
   }, []);
 
   useEffect(() => {
-    // Hard timeout:
-    // - If we have a cached profile, 600ms is enough (session verify + race)
-    // - If no cache (fresh visit / new device), give Supabase 3s to fully load
     const timeout = setTimeout(() => setLoading(false), cached ? 600 : 3000);
 
     supabase.auth.getSession().then(({ data: { session: s } }) => {
@@ -75,7 +62,6 @@ export function AuthProvider({ children }) {
       if (s?.user) {
         fetchProfile(s.user.id).finally(() => setLoading(false));
       } else {
-        // No session — clear cache, mark as not loading
         setProfile(null);
         writeCachedProfile(null);
         setLoading(false);
@@ -139,7 +125,6 @@ export function AuthProvider({ children }) {
     const { error: profileErr } = await supabase.from('profiles').upsert(newProfile);
     if (profileErr) throw new Error(profileErr.message);
 
-    // Cache immediately so next render is instant
     writeCachedProfile(newProfile);
     setProfile(newProfile);
     return anonData;
@@ -153,7 +138,7 @@ export function AuthProvider({ children }) {
 
     const { data: prof, error: profErr } = await supabase
       .from('profiles')
-      .select('id, phone, pin_hash, auth_id')
+      .select('id, phone, pin_hash, auth_id, role, name, email, college, gender')
       .eq('phone', cleanPhone)
       .maybeSingle();
 
@@ -164,17 +149,17 @@ export function AuthProvider({ children }) {
       throw new Error('Incorrect PIN. Please try again.');
     }
 
-    // Restore existing session if it already belongs to this profile
+    // Reuse existing session if it already belongs to this profile
     const { data: { session: existing } } = await supabase.auth.getSession();
     if (existing?.user && (existing.user.id === prof.id || existing.user.id === prof.auth_id)) {
       if (!prof.pin_hash) {
-        await supabase.from('profiles').update({ pin_hash: hashPin(pin, cleanPhone) }).eq('phone', cleanPhone);
+        await supabase.from('profiles').update({ pin_hash: hashPin(pin, cleanPhone) }).eq('id', prof.id);
       }
       const fullProfile = await fetchProfile(existing.user.id);
       return { session: existing, user: existing.user, profile: fullProfile };
     }
 
-    // New anon session + link via auth_id
+    // New anon session
     await supabase.auth.signOut();
     const { data: anonData, error: anonErr } = await supabase.auth.signInAnonymously();
     if (anonErr) throw new Error(anonErr.message);
@@ -183,7 +168,7 @@ export function AuthProvider({ children }) {
     await supabase.from('profiles').update({
       auth_id:  newUid,
       ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, cleanPhone) }),
-    }).eq('phone', cleanPhone);
+    }).eq('id', prof.id);
 
     const fullProfile = await fetchProfile(newUid);
     return { ...anonData, profile: fullProfile };
@@ -199,28 +184,34 @@ export function AuthProvider({ children }) {
   // ─── Update profile ───────────────────────────────────────────────────────
   const updateProfile = useCallback(async (updates) => {
     if (!user) return;
-    // Use profile.id (stable DB pk) — user.id is the anon auth uid which can
-    // differ on new-device logins when the profile was created on another session
     const profileId = profile?.id ?? user.id;
     const { data, error } = await supabase
       .from('profiles')
       .update(updates)
       .eq('id', profileId)
       .select()
-      .single();
+      .maybeSingle();
     if (error) throw error;
-    setProfile(data);
-    writeCachedProfile(data);
+    if (data) {
+      setProfile(data);
+      writeCachedProfile(data);
+    }
     return data;
   }, [user, profile]);
+
+  const isAdminCheck = (
+    profile?.role === 'admin' ||
+    session?.user?.app_metadata?.role === 'admin' ||
+    isAdminPhone(profile?.phone)
+  );
 
   return (
     <AuthContext.Provider value={{
       user, profile, session, loading,
       isAuthenticated: !!user && !!profile,
       isVerified:  profile?.is_verified ?? false,
-      isFemale:    profile?.gender      === 'female',
-      isAdmin:     profile?.role === 'admin' || isAdminPhone(profile?.phone),
+      isFemale:    profile?.gender === 'female',
+      isAdmin:     isAdminCheck,
       signUp,
       signInWithPhone,
       signOut,

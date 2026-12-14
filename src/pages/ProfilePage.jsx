@@ -436,6 +436,28 @@ export default function ProfilePage() {
             value={displayEmail}
             onClick={() => toast('Email cannot be changed', 'info')}
           />
+          {profile?.gender && (
+            <SectionRow
+              icon={<User size={16} />}
+              label="Gender"
+              value={profile.gender.charAt(0).toUpperCase() + profile.gender.slice(1)}
+              onClick={() => toast('Gender cannot be changed after registration', 'info')}
+            />
+          )}
+          {profile?.enrollment_no && (
+            <SectionRow
+              icon={<Shield size={16} />}
+              label="Enrollment No."
+              value={profile.enrollment_no}
+              onClick={() => {}}
+            />
+          )}
+          <SectionRow
+            icon={<MapPin size={16} />}
+            label="Member Since"
+            value={joinedDate}
+            onClick={() => {}}
+          />
         </Section>
 
         {/* ── Verification ───────────────────────────────────────────── */}
