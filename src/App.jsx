@@ -5,6 +5,7 @@ import Navbar from './components/layout/Navbar';
 import BottomNav from './components/layout/BottomNav';
 import AuthModal from './components/auth/AuthModal';
 import { useAuth } from './context/AuthContext';
+import { supabase } from './lib/supabase';
 import LandingPage from './pages/LandingPage';
 import FindRidePage from './pages/FindRidePage';
 import OfferRidePage from './pages/OfferRidePage';
@@ -68,22 +69,27 @@ function ProtectedRoute({ children, requireAdmin = false }) {
   }
 
   if (requireAdmin && !isAdmin) {
-    // Self-promote: if this is the known admin phone, grant it directly
+    // Self-promote via secure DB function (bypasses RLS safely)
     const SelfPromote = () => {
-      const { updateProfile, refreshProfile } = useAuth();
+      const { refreshProfile } = useAuth();
       const [promoting, setPromoting] = useState(false);
-      const [done, setDone] = useState(false);
+      const [done,      setDone]      = useState(false);
+      const [err,       setErr]       = useState('');
 
       const promote = async () => {
         setPromoting(true);
+        setErr('');
         try {
-          await updateProfile({ role: 'admin' });
+          // Call the security-definer DB function — bypasses RLS
+          // Run supabase/migrations/grant_admin_function.sql first if this fails
+          const { data, error } = await supabase.rpc('promote_self_to_admin');
+          if (error) throw error;
+          if (!data) throw new Error('Function returned false.');
           await refreshProfile();
           setDone(true);
-          // Hard reload so all guards re-evaluate with fresh profile
           setTimeout(() => window.location.reload(), 800);
         } catch (e) {
-          alert('Failed: ' + e.message);
+          setErr(e.message);
         } finally {
           setPromoting(false);
         }
@@ -92,14 +98,19 @@ function ProtectedRoute({ children, requireAdmin = false }) {
       if (done) return <p className="text-green-600 font-bold mt-3">Admin granted! Reloading…</p>;
 
       return (
-        <button
-          onClick={promote}
-          disabled={promoting}
-          className="mt-4 px-6 py-3 bg-brand-600 text-white font-bold rounded-2xl
-                     hover:bg-brand-700 transition-colors disabled:opacity-50"
-        >
-          {promoting ? 'Granting…' : 'Grant Admin Access to This Account'}
-        </button>
+        <div className="mt-4 w-full max-w-sm">
+          <button
+            onClick={promote}
+            disabled={promoting}
+            className="w-full px-6 py-3 bg-brand-600 text-white font-bold rounded-2xl
+                       hover:bg-brand-700 transition-colors disabled:opacity-50"
+          >
+            {promoting ? 'Granting…' : 'Grant Admin Access to This Account'}
+          </button>
+          {err && (
+            <p className="text-red-500 text-xs mt-2 text-center">{err}</p>
+          )}
+        </div>
       );
     };
 
