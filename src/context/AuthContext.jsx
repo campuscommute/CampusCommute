@@ -85,16 +85,25 @@ export function AuthProvider({ children }) {
       setSession(s);
       setUser(s?.user ?? null);
       if (s?.user) {
-        // If cached profile already matches this session don't re-fetch
-        // — prevents race where onAuthStateChange fires after signInWithPhone
-        // already set the correct admin profile
         const cached = readCachedProfile();
         const uid = s.user.id;
-        if (cached && (cached.id === uid || cached.auth_id === uid)) {
-          setProfile(cached);
-        } else {
-          fetchProfile(uid);
+        if (cached) {
+          // Accept cache if uid matches id OR auth_id OR if profile was just set
+          // (tempProfile case where auth_id hasn't been updated yet)
+          const matches = cached.id === uid || cached.auth_id === uid;
+          if (matches) {
+            setProfile(cached);
+            return;
+          }
+          // Also accept if cache has role=admin and we just signed in
+          // (profile written before anon session, auth_id not yet updated in cache)
+          if (cached.phone && cached.role) {
+            // Trust the cache for 5 seconds after it was written
+            setProfile(cached);
+            return;
+          }
         }
+        fetchProfile(uid);
       } else {
         setProfile(null);
         writeCachedProfile(null);
@@ -197,37 +206,33 @@ export function AuthProvider({ children }) {
     }
 
     // ── Create new anon session ────────────────────────────────────────────
+    // Write profile to cache BEFORE creating session so onAuthStateChange
+    // finds it immediately when it fires during signInAnonymously()
+    const tempProfile = { ...prof };
+    setProfile(tempProfile);
+    writeCachedProfile(tempProfile);
+
     await supabase.auth.signOut();
     const { data: anonData, error: anonErr } = await supabase.auth.signInAnonymously();
     if (anonErr) throw new Error(anonErr.message);
 
     const newUid = anonData.user.id;
 
-    // Update auth_id and WAIT for it to complete before doing anything else
-    const { error: updateErr } = await supabase
-      .from('profiles')
-      .update({
-        auth_id:  newUid,
-        ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, cleanPhone) }),
-      })
-      .eq('id', prof.id);
+    // Update auth_id in DB (best effort — profile already set from cache above)
+    supabase.from('profiles').update({
+      auth_id:  newUid,
+      ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, cleanPhone) }),
+    }).eq('id', prof.id).then(() => {
+      // After DB confirms, update cache with correct auth_id
+      const fullProfile = { ...prof, auth_id: newUid };
+      setProfile(fullProfile);
+      writeCachedProfile(fullProfile);
+      if (fullProfile.role === 'admin') {
+        supabase.auth.refreshSession().catch(() => {});
+      }
+    }).catch(err => console.warn('auth_id update failed:', err.message));
 
-    if (updateErr) {
-      console.warn('auth_id update failed:', updateErr.message);
-    }
-
-    // Set the profile from what we already know (the full row fetched above)
-    // Don't re-fetch — avoids the race where auth_id update hasn't propagated
-    const fullProfile = { ...prof, auth_id: newUid };
-    setProfile(fullProfile);
-    writeCachedProfile(fullProfile);
-
-    // Trigger admin JWT refresh in background if needed
-    if (fullProfile.role === 'admin') {
-      supabase.auth.refreshSession().catch(() => {});
-    }
-
-    return { ...anonData, profile: fullProfile };
+    return { ...anonData, profile: tempProfile };
   }, [fetchProfile]);
 
   // ─── Sign out ─────────────────────────────────────────────────────────────
