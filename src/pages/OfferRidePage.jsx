@@ -3,7 +3,7 @@ import {
   ArrowRight, Calendar, Car, CheckCircle, Clock,
   Hash, List, Palette, Users
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createRide } from '../services/ridesService';
 import { useAuth } from '../context/AuthContext';
@@ -56,6 +56,30 @@ export default function OfferRidePage() {
 
   // profile.gender — only females can post women-only rides
   const isFemale = profile?.gender === 'female';
+
+  // Check if driver has an active (incomplete) ride — if so block publishing
+  const [hasActiveRide, setHasActiveRide] = useState(false);
+  const [checkingActive, setCheckingActive] = useState(true);
+
+  useEffect(() => {
+    const driverId = profile?.id ?? user?.id;
+    if (!driverId) { setCheckingActive(false); return; }
+    import('../services/ridesService').then(({ default: _, ...mod }) => {
+      // We import supabase directly here to avoid circular deps
+      import('../lib/supabase').then(({ supabase }) => {
+        supabase.from('rides')
+          .select('id, status')
+          .eq('driver_id', driverId)
+          .eq('status', 'active')
+          .limit(1)
+          .then(({ data }) => {
+            setHasActiveRide((data?.length ?? 0) > 0);
+            setCheckingActive(false);
+          })
+          .catch(() => setCheckingActive(false));
+      });
+    });
+  }, [profile?.id, user?.id]);
 
   const [form, setForm] = useState({
     from: '', fromLat: null, fromLng: null,
@@ -159,10 +183,27 @@ export default function OfferRidePage() {
           </p>
         </ScrollReveal>
 
+        {/* Blocked — has active ride */}
+        {!checkingActive && hasActiveRide && (
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+            className="bg-red-50 border border-red-200 rounded-3xl p-6 text-center mb-6">
+            <div className="w-14 h-14 rounded-2xl bg-red-100 flex items-center justify-center mx-auto mb-4">
+              <Car size={24} className="text-red-500" />
+            </div>
+            <h3 className="text-lg font-black text-red-700 mb-2">Active Ride in Progress</h3>
+            <p className="text-red-600 text-sm mb-4 leading-relaxed">
+              You have an ongoing ride. You must complete or resolve your current ride before publishing a new one.
+            </p>
+            <Button onClick={() => navigate('/my-rides')} variant="danger" icon={<Car size={16} />}>
+              Go to My Rides
+            </Button>
+          </motion.div>
+        )}
+
         <AnimatePresence mode="wait">
 
-          {/* ── FORM ── */}
-          {!published && (
+          {/* ── FORM — only shown when no active ride ── */}
+          {!published && !hasActiveRide && (
             <motion.div
               key="form"
               initial={{ opacity: 0, y: 20 }}

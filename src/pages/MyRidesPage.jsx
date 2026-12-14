@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowRight, Car, CheckCircle, Clock,
-  MapPin, Phone, Play, Star, Users, X, Zap, KeyRound, AlertTriangle
+  ArrowRight, AlertCircle, Car, CheckCircle, Clock,
+  MapPin, Phone, Play, Star, Users, X, Zap, KeyRound
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -172,39 +172,43 @@ function PassengerRow({ booking, onVerified }) {
 }
 
 // ─── Driver's offered ride card ───────────────────────────────────────────────
-function OfferedRideCard({ ride, index, onUpdate }) {
+function OfferedRideCard({ ride, index, onUpdate, driverHasActiveRide }) {
   const toast    = useToast();
   const navigate = useNavigate();
-  const [expanded,  setExpanded]  = useState(false);
-  const [starting,  setStarting]  = useState(false);
+  const [expanded,   setExpanded]   = useState(false);
+  const [starting,   setStarting]   = useState(false);
   const [completing, setCompleting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [passengers, setPassengers] = useState(ride.bookings ?? []);
 
-  const status     = ride.status;
-  const statusCfg  = statusConfig[status] ?? statusConfig.upcoming;
-  const confirmed  = passengers.filter(b => b.status === 'confirmed' || b.status === 'active');
-  const pending    = passengers.filter(b => b.status === 'pending');
-  const allVerified = confirmed.length > 0 && confirmed.every(b => b.otp_verified || b.status === 'active');
+  const status    = ride.status;
+  const statusCfg = statusConfig[status] ?? statusConfig.upcoming;
+  const confirmed = passengers.filter(b => b.status === 'confirmed' || b.status === 'active');
+  const pending   = passengers.filter(b => b.status === 'pending');
+  const allOTPsVerified = confirmed.length > 0 && confirmed.every(b => b.otp_verified || b.status === 'active');
+  // Complete is only allowed when ALL confirmed passengers have been OTP-verified
+  const canComplete = confirmed.length > 0 && confirmed.every(b => b.otp_verified || b.status === 'active');
 
   const handleStart = async () => {
     if (confirmed.length === 0) {
-      toast('No confirmed passengers yet. Wait for bookings to be confirmed.', 'info');
+      toast('No confirmed passengers yet.', 'info');
       return;
     }
-    // Block start until every confirmed passenger has verified their OTP
     const unverified = confirmed.filter(b => !b.otp_verified && b.status !== 'active');
     if (unverified.length > 0) {
       const names = unverified.map(b => b.passenger?.name ?? 'Passenger').join(', ');
       toast(`Verify OTP for: ${names} before starting`, 'error');
-      setExpanded(true); // open passenger list so driver can see who needs verification
+      setExpanded(true);
       return;
     }
+    // Require GPS: navigate to live tracking where driver must turn on GPS
     setStarting(true);
     try {
       await startRide(ride.id);
-      toast('Ride started!', 'success');
+      toast('Ride started! Turn on location sharing on the next screen.', 'success');
       onUpdate?.();
+      // Navigate to live tracking — driver must enable GPS there
+      navigate(`/live-ride?rideId=${ride.id}&driver=true`);
     } catch (err) {
       toast(err.message || 'Failed to start ride', 'error');
     } finally {
@@ -213,10 +217,15 @@ function OfferedRideCard({ ride, index, onUpdate }) {
   };
 
   const handleComplete = async () => {
+    if (!canComplete) {
+      toast('All passengers must be OTP-verified before completing the ride.', 'error');
+      setExpanded(true);
+      return;
+    }
     setCompleting(true);
     try {
       await completeRide(ride.id);
-      toast('Ride completed! ✓', 'success');
+      toast('Ride completed!', 'success');
       onUpdate?.();
     } catch (err) {
       toast(err.message || 'Failed to complete ride', 'error');
@@ -355,58 +364,52 @@ function OfferedRideCard({ ride, index, onUpdate }) {
       {status === 'upcoming' && (
         <div className="flex gap-2">
           <Button
-            variant={allVerified || confirmed.length === 0 ? 'primary' : 'secondary'}
+            variant={allOTPsVerified || confirmed.length === 0 ? 'primary' : 'secondary'}
             size="sm"
             className="flex-1"
             icon={<Play size={14} />}
             loading={starting}
             onClick={handleStart}
-            title={!allVerified && confirmed.length > 0 ? 'Verify all passenger OTPs first' : ''}
           >
-            {!allVerified && confirmed.length > 0 ? 'Verify OTPs First' : 'Start Ride'}
+            {!allOTPsVerified && confirmed.length > 0 ? 'Verify OTPs First' : 'Start Ride'}
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="flex-1"
-            icon={<Users size={14} />}
-            onClick={() => setExpanded(v => !v)}
-          >
+          <Button variant="secondary" size="sm" className="flex-1"
+            icon={<Users size={14} />} onClick={() => setExpanded(v => !v)}>
             Passengers
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={cancelling}
-            onClick={handleCancel}
-            className="text-red-500 hover:bg-red-50 border border-red-100"
-          >
+          <Button variant="ghost" size="sm" loading={cancelling} onClick={handleCancel}
+            className="text-red-500 hover:bg-red-50 border border-red-100">
             Cancel
           </Button>
         </div>
       )}
 
       {status === 'active' && (
-        <div className="flex gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            className="flex-1"
+        <div className="flex flex-col gap-2">
+          <Button variant="primary" size="sm" fullWidth
             icon={<MapPin size={14} />}
-            onClick={() => navigate(`/live-ride?rideId=${ride.id}&driver=true`)}
-          >
-            Live Tracking
+            onClick={() => navigate(`/live-ride?rideId=${ride.id}&driver=true`)}>
+            Live Tracking (keep GPS on)
           </Button>
-          <Button
-            variant="success"
-            size="sm"
-            className="flex-1"
-            loading={completing}
-            icon={<CheckCircle size={14} />}
-            onClick={handleComplete}
-          >
-            Complete Ride
-          </Button>
+          {!canComplete ? (
+            <div className="bg-amber-50 border border-amber-100 rounded-2xl px-3 py-2 flex items-center gap-2">
+              <AlertCircle size={13} className="text-amber-500 flex-shrink-0" />
+              <p className="text-xs text-amber-700 font-medium">
+                Verify all passenger OTPs before completing the ride.
+              </p>
+            </div>
+          ) : (
+            <Button variant="success" size="sm" fullWidth loading={completing}
+              icon={<CheckCircle size={14} />} onClick={handleComplete}>
+              Complete Ride
+            </Button>
+          )}
+          {!canComplete && (
+            <Button variant="secondary" size="sm" fullWidth
+              icon={<Users size={14} />} onClick={() => setExpanded(true)}>
+              Verify Passenger OTPs
+            </Button>
+          )}
         </div>
       )}
     </motion.div>

@@ -9,6 +9,9 @@ import { MapContainer, TileLayer, Marker, Polyline, useMap } from 'react-leaflet
 import L from 'leaflet';
 import { getBooking } from '../services/bookingsService';
 import { getRide, subscribeToRideLocation, updateRideLocation } from '../services/ridesService';
+import {
+  createTrackingSession, pushTrackingPing, stopTrackingSession,
+} from '../services/trackingService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import Button from '../components/ui/Button';
@@ -156,7 +159,8 @@ export default function LiveRidePage() {
   const [trail,           setTrail]           = useState([]);  // breadcrumb path [[lat,lng],...]
   const [lastUpdate,      setLastUpdate]      = useState(null);
 
-  const watchIdRef = useRef(null);
+  const watchIdRef      = useRef(null);
+  const sosSessionRef   = useRef(null);  // tracking session created for SOS
 
   // ── Load ride/booking data ────────────────────────────────────────────────
   useEffect(() => {
@@ -208,8 +212,11 @@ export default function LiveRidePage() {
         setLastUpdate(new Date());
         setTrail(prev => {
           const next = [...prev, [numLat, numLng]];
-          return next.length > 100 ? next.slice(-100) : next; // keep last 100 points
+          return next.length > 100 ? next.slice(-100) : next;
         });
+      } else if (lat === null && lng === null) {
+        // Driver turned off location — alert passengers
+        toast('Driver turned off location sharing. Stay alert and use SOS if needed.', 'warning', 7000);
       }
       if (status === 'completed') {
         toast('Ride completed!', 'success');
@@ -252,12 +259,21 @@ export default function LiveRidePage() {
     );
   }, [ride?.id]);
 
-  const stopLocationSharing = () => {
+  const stopLocationSharing = async (silent = false) => {
     if (watchIdRef.current != null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
     setLocationSharing(false);
+
+    // If driver turns off location during an active ride — write null to DB
+    // so passengers see "location off" instead of stale coords
+    if (ride?.id && !silent) {
+      try {
+        await updateRideLocation(ride.id, { lat: null, lng: null });
+      } catch { /* silent */ }
+      toast('You turned off location sharing. Passengers have been notified.', 'info', 4000);
+    }
   };
 
   useEffect(() => {
@@ -282,34 +298,84 @@ export default function LiveRidePage() {
   // Default map center — New Delhi if no coords yet
   const defaultCenter = hasLiveLocation ? [driverLat, driverLng] : [28.6139, 77.2090];
 
-  const handleSOS = () => {
+  const handleSOS = async () => {
     setSosActive(true);
     setTimeout(() => setSosActive(false), 4000);
 
     const ec = profile?.emergency_contact;
-    if (ec?.phone) {
-      const name    = ec.name || 'Emergency Contact';
-      const coords  = hasLiveLocation
-        ? `https://maps.google.com/?q=${driverLat},${driverLng}`
-        : 'Location not available yet';
-      const riderName  = profile?.name ?? 'A Campus Commute user';
-      const driverInfo = driverName !== 'Your Driver'
-        ? `Driver: ${driverName}${plate !== '—' ? ` (${plate})` : ''}`
-        : '';
-      const msg = encodeURIComponent(
-        `🚨 SOS ALERT from Campus Commute\n\n` +
-        `${riderName} needs help!\n\n` +
-        `📍 Live Location: ${coords}\n` +
-        `🚗 Route: ${fromLabel} → ${toLabel}\n` +
-        `${driverInfo}\n\n` +
-        `Please check on them immediately.`
-      );
-      const whatsappUrl = `https://wa.me/91${ec.phone}?text=${msg}`;
-      window.open(whatsappUrl, '_blank');
-      toast(`SOS sent to ${name} via WhatsApp!`, 'error', 6000);
-    } else {
-      toast('SOS activated! Set an emergency contact in your profile for WhatsApp alerts.', 'error', 5000);
+    if (!ec?.phone) {
+      toast('Set an emergency contact in your profile to send SOS alerts.', 'error', 5000);
+      return;
     }
+
+    const riderName  = profile?.name ?? 'A passenger';
+    const driverInfo = driverName !== 'Your Driver' ? driverName : null;
+    const plateInfo  = plate !== '—' ? plate : null;
+    const rideTime12 = rideTime;
+
+    // Create a live tracking session so the link stays live
+    let liveLink = null;
+    try {
+      const ownerId = profile?.id ?? user?.id;
+      if (ownerId) {
+        // Reuse existing session if already created for this SOS
+        if (!sosSessionRef.current) {
+          const sess = await createTrackingSession({
+            ownerId,
+            rideId:    ride?.id ?? null,
+            bookingId: booking?.id ?? null,
+            ownerRole: isDriver ? 'driver' : 'passenger',
+            label:     `${riderName}'s live location — SOS`,
+          });
+          sosSessionRef.current = sess;
+          // Push current position immediately
+          if (hasLiveLocation) {
+            await pushTrackingPing(sess.id, {
+              lat: driverLat, lng: driverLng,
+              accuracy: null, speed: null, heading: null,
+            });
+          }
+        }
+        liveLink = `${window.location.origin}/track/${sosSessionRef.current.token}`;
+      }
+    } catch { /* fall back to static coords */ }
+
+    // Build the WhatsApp message
+    const locationLine = liveLink
+      ? `📍 *Live tracking link (updates in real-time):*\n${liveLink}`
+      : hasLiveLocation
+        ? `📍 *Last known location:*\nhttps://maps.google.com/?q=${driverLat},${driverLng}`
+        : '📍 Location: Not available yet';
+
+    const lines = [
+      `🚨 *URGENT — Campus Commute Safety Alert*`,
+      ``,
+      `*${riderName}* has pressed the SOS button during their ride.`,
+      ``,
+      locationLine,
+      `🗺️ *Route:* ${fromLabel} → ${toLabel}`,
+      rideTime12 ? `🕐 *Ride time:* ${rideTime12}` : null,
+      driverInfo ? `🚗 *Driver:* ${driverInfo}${plateInfo ? ` · ${plateInfo}` : ''}` : null,
+      ``,
+      `Please check on them immediately or contact local emergency services.`,
+    ].filter(Boolean).join('\n');
+
+    const whatsappUrl = `https://wa.me/91${ec.phone}?text=${encodeURIComponent(lines)}`;
+    window.open(whatsappUrl, '_blank');
+
+    // Also start sharing this rider's own GPS in background
+    if (!isDriver && navigator.geolocation && sosSessionRef.current) {
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        try {
+          await pushTrackingPing(sosSessionRef.current.id, {
+            lat: pos.coords.latitude, lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy, speed: null, heading: null,
+          });
+        } catch { /* silent */ }
+      }, () => {});
+    }
+
+    toast(`SOS sent to ${ec.name || 'your contact'} via WhatsApp with live tracking link!`, 'error', 6000);
   };
 
   const timeAgo = (d) => {
@@ -390,11 +456,15 @@ export default function LiveRidePage() {
                 onClick={locationSharing ? stopLocationSharing : startLocationSharing}
                 className={`flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
                   locationSharing
-                    ? 'bg-red-600 hover:bg-red-700 text-white'
+                    ? ride?.status === 'active'
+                      ? 'bg-surface-700 text-surface-400 cursor-not-allowed opacity-60'
+                      : 'bg-red-600 hover:bg-red-700 text-white'
                     : 'bg-green-600 hover:bg-green-700 text-white'
                 }`}
+                disabled={locationSharing && ride?.status === 'active'}
+                title={locationSharing && ride?.status === 'active' ? 'Cannot turn off during active ride' : ''}
               >
-                {locationSharing ? 'Stop' : 'Start'}
+                {locationSharing ? (ride?.status === 'active' ? 'Active' : 'Stop') : 'Start'}
               </button>
             </div>
           </div>
