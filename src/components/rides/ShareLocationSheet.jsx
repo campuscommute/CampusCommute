@@ -142,7 +142,7 @@ export default function ShareLocationSheet({ open, onClose, rideId, bookingId, o
   const shareWhatsApp = () => {
     if (!trackingUrl) return;
     const msg = encodeURIComponent(
-      `Track my live location on Campus Commute:\n${trackingUrl}`
+      `Track my live location on UniCommute:\n${trackingUrl}`
     );
     window.open(`https://wa.me/?text=${msg}`, '_blank');
   };
@@ -310,7 +310,7 @@ export default function ShareLocationSheet({ open, onClose, rideId, bookingId, o
                     if (navigator.share) {
                       navigator.share({
                         title: 'My Live Location',
-                        text: `Track my live location on Campus Commute`,
+                        text: `Track my live location on UniCommute`,
                         url: trackingUrl,
                       }).catch(() => {});
                     } else {

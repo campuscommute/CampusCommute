@@ -75,7 +75,7 @@ export default function SafetyPage() {
               Safety comes first.
             </h1>
             <p className="text-xl text-surface-500 max-w-xl mx-auto leading-relaxed">
-              Campus Commute is built on one non-negotiable principle — every student deserves to commute safely, every single day.
+              UniCommute is built on one non-negotiable principle — every student deserves to commute safely, every single day.
             </p>
           </ScrollReveal>
         </div>
@@ -154,7 +154,7 @@ export default function SafetyPage() {
             </p>
             <div className="inline-flex items-center gap-2 bg-brand-50 border border-brand-100 text-brand-700 text-sm font-semibold px-5 py-3 rounded-2xl">
               <Phone size={16} />
-              safety@campuscommute.in
+              safety@UniCommute.in
             </div>
           </ScrollReveal>
         </div>

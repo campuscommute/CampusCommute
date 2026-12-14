@@ -36,7 +36,7 @@ const LINKS = {
   ],
   Support: [
     { label: 'Help Center',   href: '#' },
-    { label: 'Contact Us',    href: 'mailto:support@campuscommute.in' },
+    { label: 'Contact Us',    href: 'mailto:support@UniCommute.in' },
     { label: 'Privacy Policy',href: '#' },
     { label: 'Terms of Use',  href: '#' },
     { label: 'Cookie Policy', href: '#' },
@@ -64,9 +64,9 @@ export default function Footer() {
             <ScrollReveal direction="up" delay={0}>
               {/* Logo */}
               <Link to="/" className="inline-flex items-center gap-2.5 group mb-5">
-                <img src="/logo.png" alt="Campus Commute" className="w-10 h-10 rounded-xl object-cover shadow-md group-hover:shadow-lg transition-shadow" />
+                <img src="/logo.png" alt="UniCommute" className="w-10 h-10 rounded-xl object-cover shadow-md group-hover:shadow-lg transition-shadow" />
                 <span className="text-xl font-black text-white tracking-tight">
-                  Campus <span className="text-brand-400">Commute</span>
+                  Uni<span className="text-brand-400">Commute</span>
                 </span>
               </Link>
 
@@ -77,12 +77,12 @@ export default function Footer() {
 
               {/* Contact */}
               <div className="space-y-2.5 mb-6">
-                <a href="mailto:hello@campuscommute.in"
+                <a href="mailto:hello@UniCommute.in"
                   className="flex items-center gap-2.5 text-sm text-surface-400 hover:text-white transition-colors group">
                   <div className="w-8 h-8 rounded-xl bg-surface-800 group-hover:bg-brand-900 flex items-center justify-center transition-colors flex-shrink-0">
                     <Mail size={14} className="text-brand-400" />
                   </div>
-                  hello@campuscommute.in
+                  hello@UniCommute.in
                 </a>
                 <a href="tel:+918800000000"
                   className="flex items-center gap-2.5 text-sm text-surface-400 hover:text-white transition-colors group">
@@ -152,7 +152,7 @@ export default function Footer() {
         {/* ── Bottom bar ─────────────────────────────────────────────── */}
         <div className="mt-10 pt-6 border-t border-surface-800 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-xs text-surface-600 text-center sm:text-left">
-            © {year} Campus Commute. Made with ♥ for students across India.
+            © {year} UniCommute. Made with ♥ for students across India.
           </p>
           <div className="flex items-center gap-4 text-xs text-surface-600">
             <a href="#" className="hover:text-surface-400 transition-colors">Privacy</a>

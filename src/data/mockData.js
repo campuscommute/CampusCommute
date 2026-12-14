@@ -1,4 +1,4 @@
-// ─── Mock Data for Campus Commute ───────────────────────────────────────────
+// ─── Mock Data for UniCommute ───────────────────────────────────────────
 
 export const currentUser = {
   id: 'u1',

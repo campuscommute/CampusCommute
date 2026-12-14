@@ -315,7 +315,7 @@ function SignUpFlow({ onSwitch, onSuccess, onClose }) {
             <CheckCircle size={40} className="text-green-500" />
           </motion.div>
           <h2 className="text-2xl font-black text-surface-950 mb-2">Account created!</h2>
-          <p className="text-surface-400 text-sm">Welcome to Campus Commute, {form.name.split(' ')[0]}.</p>
+          <p className="text-surface-400 text-sm">Welcome to UniCommute, {form.name.split(' ')[0]}.</p>
           <div className="mt-4 bg-surface-50 rounded-2xl p-3 text-left space-y-1 text-xs text-surface-500">
             <p><span className="font-semibold">Name:</span> {form.name}</p>
             <p><span className="font-semibold">Phone:</span> +91 {form.phone}</p>
@@ -478,7 +478,7 @@ export default function AuthModal({ open, onClose, defaultTab = 'login', onSucce
           </button>
 
           <div className="flex justify-center pt-6 pb-2">
-            <img src="/logo.png" alt="Campus Commute" className="w-12 h-12 rounded-2xl object-cover shadow-sm"
+            <img src="/logo.png" alt="UniCommute" className="w-12 h-12 rounded-2xl object-cover shadow-sm"
               onError={e => { e.target.style.display='none'; }} />
           </div>
 

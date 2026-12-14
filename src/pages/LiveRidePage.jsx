@@ -348,7 +348,7 @@ export default function LiveRidePage() {
         : '📍 Location: Not available yet';
 
     const lines = [
-      `🚨 *URGENT — Campus Commute Safety Alert*`,
+      `🚨 *URGENT — UniCommute Safety Alert*`,
       ``,
       `*${riderName}* has pressed the SOS button during their ride.`,
       ``,

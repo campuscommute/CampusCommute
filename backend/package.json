@@ -1,7 +1,7 @@
 {
-  "name": "campus-commute-backend",
+  "name": "unicommute-backend",
   "version": "1.0.0",
-  "description": "Campus Commute REST API — Node/Express/MongoDB",
+  "description": "UniCommute REST API — Node/Express/MongoDB",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -9,7 +9,7 @@
     "test": "echo \"No tests yet\" && exit 0"
   },
   "keywords": ["ride-sharing", "campus", "express", "mongodb"],
-  "author": "Campus Commute",
+  "author": "UniCommute",
   "license": "MIT",
   "dependencies": {
     "bcryptjs": "^2.4.3",

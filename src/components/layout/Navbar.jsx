@@ -73,9 +73,9 @@ export default function Navbar({ onOpenAdmin }) {
 
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2.5 group flex-shrink-0">
-            <img src="/logo.png" alt="Campus Commute" className="w-9 h-9 rounded-xl object-cover shadow-sm group-hover:shadow-md transition-shadow" />
+            <img src="/logo.png" alt="UniCommute" className="w-9 h-9 rounded-xl object-cover shadow-sm group-hover:shadow-md transition-shadow" />
             <span className="text-lg font-bold text-surface-900 tracking-tight">
-              Campus <span className="text-brand-600">Commute</span>
+              Uni<span className="text-brand-600">Commute</span>
             </span>
           </Link>
 

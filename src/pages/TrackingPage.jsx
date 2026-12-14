@@ -135,7 +135,7 @@ export default function TrackingPage() {
     if (navigator.share) {
       navigator.share({
         title: `${session?.owner?.name ?? 'Someone'}'s Live Location`,
-        text: `Track their live location on Campus Commute`,
+        text: `Track their live location on UniCommute`,
         url: window.location.href,
       }).catch(() => {});
     } else {
@@ -194,7 +194,7 @@ export default function TrackingPage() {
           {/* Brand */}
           <div className="bg-surface-900/90 backdrop-blur-md rounded-2xl px-3 py-2 flex items-center gap-2 border border-surface-700">
             <ShieldCheck size={14} className="text-brand-400" />
-            <span className="text-white text-xs font-bold">Campus Commute</span>
+            <span className="text-white text-xs font-bold">UniCommute</span>
           </div>
 
           {/* Live status */}

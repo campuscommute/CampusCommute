@@ -114,7 +114,7 @@ function AvatarSheet({ open, onClose, profile, onSaved }) {
       const ext  = file.name.split('.').pop();
       const path = `avatars/${profile.id}.${ext}`;
       const { error: upErr } = await supabase.storage
-        .from('campus-commute')
+        .from('unicommute')
         .upload(path, file, { upsert: true });
       if (upErr) {
         if (upErr.message?.includes('Bucket not found')) {
@@ -122,7 +122,7 @@ function AvatarSheet({ open, onClose, profile, onSaved }) {
         }
         throw upErr;
       }
-      const { data } = supabase.storage.from('campus-commute').getPublicUrl(path);
+      const { data } = supabase.storage.from('unicommute').getPublicUrl(path);
       await updateProfile({ avatar_url: data.publicUrl });
       toast('Photo updated!', 'success');
       onSaved?.();
@@ -555,7 +555,7 @@ export default function ProfilePage() {
         </Section>
 
         <p className="text-center text-xs text-surface-300 pb-4">
-          Campus Commute v1.0 · Built with care for students
+          UniCommute v1.0 · Built with care for students
         </p>
       </div>
 

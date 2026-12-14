@@ -29,11 +29,11 @@ export async function uploadAvatar(userId, file) {
   const path = `avatars/${userId}.${ext}`;
 
   const { error: uploadErr } = await supabase.storage
-    .from('campus-commute')
+    .from('unicommute')
     .upload(path, file, { upsert: true });
   if (uploadErr) throw uploadErr;
 
-  const { data } = supabase.storage.from('campus-commute').getPublicUrl(path);
+  const { data } = supabase.storage.from('unicommute').getPublicUrl(path);
   await updateProfile(userId, { avatar_url: data.publicUrl });
   return data.publicUrl;
 }
@@ -47,7 +47,7 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
     const ext  = file.name.split('.').pop();
     const path = `${folder}/${authUid}-${Date.now()}.${ext}`;
     const { error } = await supabase.storage
-      .from('campus-commute')
+      .from('unicommute')
       .upload(path, file, { upsert: true });
     if (error) {
       // Bucket not found — throw a helpful message
@@ -58,7 +58,7 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
       }
       throw error;
     }
-    return supabase.storage.from('campus-commute').getPublicUrl(path).data.publicUrl;
+    return supabase.storage.from('unicommute').getPublicUrl(path).data.publicUrl;
   };
 
   const collegeIdUrl = collegeIdFile ? await upload(collegeIdFile, 'college-ids') : null;

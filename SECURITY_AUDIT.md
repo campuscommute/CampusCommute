@@ -1,4 +1,4 @@
-# Campus Commute — Security Audit Report
+﻿# UniCommute — Security Audit Report
 
 > **Scope:** Full static analysis of frontend (React/Supabase), backend (Node/Express/MongoDB), database schema, RLS policies, Edge Functions, and service layer.  
 > **Date:** November 2026  
@@ -429,18 +429,18 @@ export async function updateRideLocation(rideId, { lat, lng }) {
 create policy "storage_insert_auth"
   on storage.objects for insert
   with check (
-    bucket_id = 'campus-commute'
+    bucket_id = 'unicommute'
     and auth.role() = 'authenticated'
   );
 ```
 
-**What it does:** Any authenticated user (including anonymous sessions, which have `auth.role() = 'authenticated'`) can upload a file to **any path** in the `campus-commute` bucket. This means a user can upload files to another user's `avatars/` subfolder, overwriting their profile photo.
+**What it does:** Any authenticated user (including anonymous sessions, which have `auth.role() = 'authenticated'`) can upload a file to **any path** in the `unicommute` bucket. This means a user can upload files to another user's `avatars/` subfolder, overwriting their profile photo.
 
 **Remedy:**
 - Restrict uploads to the user's own subfolder:
   ```sql
   with check (
-    bucket_id = 'campus-commute'
+    bucket_id = 'unicommute'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
   ```

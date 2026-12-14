@@ -1,4 +1,4 @@
-# Campus Commute 🚗
+﻿# UniCommute 🚗
 
 > A student-only ride-sharing platform built for college commuters — verified, safe, and affordable.
 
@@ -28,7 +28,7 @@
 
 ## Overview
 
-Campus Commute connects students who share the same college route. Drivers offer seats on their daily commute; passengers find and book verified rides. Every user is verified via college ID, making the platform inherently safer than generic ride-sharing apps.
+UniCommute connects students who share the same college route. Drivers offer seats on their daily commute; passengers find and book verified rides. Every user is verified via college ID, making the platform inherently safer than generic ride-sharing apps.
 
 **Core flow:**
 1. Student signs up with phone + PIN → submits college ID + selfie
@@ -228,7 +228,7 @@ Passenger                    Supabase DB                    Driver
 ## Project Structure
 
 ```
-campus-commute/
+unicommute/
 │
 ├── src/                          # React frontend
 │   ├── App.jsx                   # Root — router, route guards
@@ -303,8 +303,8 @@ campus-commute/
 ### 1 — Clone and install
 
 ```bash
-git clone https://github.com/campuscommute/CampusCommute.git
-cd CampusCommute
+git clone https://github.com/UniCommute/UniCommute.git
+cd UniCommute
 
 # Frontend dependencies
 npm install
@@ -354,7 +354,7 @@ VITE_SUPABASE_ANON_KEY=your-anon-key
 ```env
 PORT=5000
 NODE_ENV=development
-MONGODB_URI=mongodb://localhost:27017/campus-commute
+MONGODB_URI=mongodb://localhost:27017/unicommute
 JWT_SECRET=your-jwt-secret-min-32-chars
 JWT_EXPIRE=7d
 FRONTEND_URL=http://localhost:5173
@@ -419,7 +419,7 @@ Then sign out, clear localStorage, and sign back in. Navigate to `/admin`.
 
 ## License
 
-MIT © Campus Commute
+MIT © UniCommute
 
 ---
 

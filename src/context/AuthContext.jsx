@@ -121,7 +121,7 @@ export function AuthProvider({ children }) {
 
     // Check if phone is banned
     const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
-    if (isBanned) throw new Error('This mobile number has been banned from Campus Commute.');
+    if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
 
     const { data: byEmail } = await supabase
       .from('profiles').select('id').eq('email', email.trim().toLowerCase()).maybeSingle();
@@ -174,7 +174,7 @@ export function AuthProvider({ children }) {
 
     // Check if this phone is banned
     const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
-    if (isBanned) throw new Error('This mobile number has been banned from Campus Commute.');
+    if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
 
     if (prof.pin_hash && !verifyPin(pin, cleanPhone, prof.pin_hash)) {
       throw new Error('Incorrect PIN. Please try again.');

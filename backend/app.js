@@ -53,7 +53,7 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.get('/api/health', (req, res) => {
   res.json({
     success: true,
-    message: 'Campus Commute API is running',
+    message: 'UniCommute API is running',
     version: '1.0.0',
     timestamp: new Date().toISOString(),
   });

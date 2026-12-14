@@ -1,4 +1,4 @@
-# Campus Commute — Backend API
+﻿# UniCommute — Backend API
 
 REST API built with **Node.js · Express · MongoDB (Mongoose)**
 
