@@ -155,15 +155,18 @@ export function AuthProvider({ children }) {
     if (cleanPhone.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
     if (!/^\d{4}$/.test(pin))     throw new Error('PIN must be 4 digits.');
 
-    // Load profile row first — includes role so isAdmin works immediately
-    const { data: prof, error: profErr } = await supabase
+    // Load profile row — if multiple exist for the same phone, prefer admin role
+    const { data: profiles, error: profErr } = await supabase
       .from('profiles')
       .select('id, phone, pin_hash, auth_id, role, name, email, college, gender')
-      .eq('phone', cleanPhone)
-      .maybeSingle();
+      .eq('phone', cleanPhone);
 
     if (profErr) throw new Error(profErr.message);
-    if (!prof)   throw new Error('No account found with this number. Please sign up first.');
+    if (!profiles || profiles.length === 0)
+      throw new Error('No account found with this number. Please sign up first.');
+
+    // If multiple profiles found, pick the admin one, otherwise the first
+    const prof = profiles.find(p => p.role === 'admin') ?? profiles[0];
 
     if (prof.pin_hash && !verifyPin(pin, cleanPhone, prof.pin_hash)) {
       throw new Error('Incorrect PIN. Please try again.');
