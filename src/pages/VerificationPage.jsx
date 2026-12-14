@@ -390,6 +390,15 @@ function StepReview({ aiStatus }) {
       </div>
 
       <p className="text-xs text-surface-400">You'll be notified once your verification is complete.</p>
+      {/* Gender note for women-only rides */}
+      {profile?.gender === 'female' && (
+        <div className="mt-4 bg-pink-50 border border-pink-100 rounded-2xl p-3.5 text-left">
+          <p className="text-xs font-bold text-pink-700 mb-1">Women-only rides eligibility</p>
+          <p className="text-xs text-pink-600 leading-relaxed">
+            Your gender is registered as <strong>Female</strong>. Once verified, you'll be able to book and offer women-only rides. Our admin will confirm your gender matches your college ID during review.
+          </p>
+        </div>
+      )}
     </motion.div>
   );
 }

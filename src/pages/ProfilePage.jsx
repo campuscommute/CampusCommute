@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Bell, Camera, Car, CheckCircle, ChevronRight,
+  AlertTriangle, Bell, Camera, Car, CheckCircle, ChevronRight,
   GraduationCap, Heart, HelpCircle, IdCard,
   LayoutDashboard, Lock, LogOut, Mail, MapPin,
-  Phone, Shield, Star, TrendingUp, User, X
+  Phone, Save, Shield, Star, TrendingUp, User, Users, X
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -193,13 +193,132 @@ function AvatarSheet({ open, onClose, profile, onSaved }) {
   );
 }
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
+// ─── Emergency Contact sheet ──────────────────────────────────────────────────
+function EmergencyContactSheet({ open, onClose, profile, onSaved }) {
+  const { updateProfile } = useAuth();
+  const toast = useToast();
+  const existing = profile?.emergency_contact ?? {};
+  const [name,    setName]    = useState(existing.name  || '');
+  const [phone,   setPhone]   = useState(existing.phone || '');
+  const [saving,  setSaving]  = useState(false);
+
+  // Sync when profile changes
+  useEffect(() => {
+    if (open) {
+      const ec = profile?.emergency_contact ?? {};
+      setName(ec.name  || '');
+      setPhone(ec.phone || '');
+    }
+  }, [open, profile]);
+
+  const handleSave = async () => {
+    if (!name.trim())                              { toast('Enter contact name', 'error'); return; }
+    if (phone.replace(/\D/g,'').length !== 10)     { toast('Enter a valid 10-digit number', 'error'); return; }
+    setSaving(true);
+    try {
+      await updateProfile({
+        emergency_contact: {
+          name:  name.trim(),
+          phone: phone.replace(/\D/g,''),
+        },
+      });
+      toast('Emergency contact saved!', 'success');
+      onSaved?.();
+      onClose();
+    } catch (err) {
+      toast(err.message || 'Could not save', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!open) return null;
+
+  const inputCls = `w-full px-4 py-3 rounded-2xl bg-surface-50 border border-surface-100
+    text-surface-900 text-sm font-medium placeholder:text-surface-300
+    focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-300 transition-all`;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-end justify-center">
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          onClick={onClose} className="absolute inset-0 bg-surface-950/60 backdrop-blur-sm" />
+        <motion.div
+          initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
+          transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+          className="relative bg-white rounded-t-3xl w-full max-w-md p-6 shadow-2xl"
+        >
+          <div className="flex justify-center mb-1">
+            <div className="w-10 h-1 bg-surface-200 rounded-full" />
+          </div>
+          <div className="flex items-center justify-between mt-3 mb-2">
+            <div>
+              <h3 className="text-lg font-black text-surface-950">Emergency Contact</h3>
+              <p className="text-xs text-surface-400 mt-0.5">Notified with your location when you tap SOS</p>
+            </div>
+            <button onClick={onClose}
+              className="w-8 h-8 rounded-full bg-surface-100 flex items-center justify-center text-surface-500 hover:bg-surface-200 transition-colors">
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* SOS info banner */}
+          <div className="bg-red-50 border border-red-100 rounded-2xl px-4 py-3 mb-5 flex items-start gap-2.5">
+            <AlertTriangle size={15} className="text-red-500 flex-shrink-0 mt-0.5" />
+            <p className="text-xs text-red-600 leading-relaxed">
+              When you press <strong>SOS</strong> during a ride, we'll send your contact a WhatsApp message with your live GPS location, ride details, and driver info.
+            </p>
+          </div>
+
+          <div className="space-y-4 mb-6">
+            <div>
+              <label className="block text-xs font-semibold text-surface-500 mb-1.5 pl-1">
+                Contact Name <span className="text-red-400">*</span>
+              </label>
+              <div className="relative">
+                <User size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-surface-400" />
+                <input value={name} onChange={e => setName(e.target.value)}
+                  placeholder="Parent or guardian name"
+                  className={`${inputCls} pl-9`} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-surface-500 mb-1.5 pl-1">
+                WhatsApp Number <span className="text-red-400">*</span>
+              </label>
+              <div className="relative">
+                <Phone size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-surface-400" />
+                <span className="absolute left-9 top-1/2 -translate-y-1/2 text-surface-600 text-sm font-bold select-none">+91</span>
+                <input
+                  type="tel" inputMode="numeric"
+                  value={phone}
+                  onChange={e => setPhone(e.target.value.replace(/\D/g,'').slice(0,10))}
+                  placeholder="98765 43210" maxLength={10}
+                  className={`${inputCls} pl-16`}
+                />
+              </div>
+              <p className="text-xs text-surface-400 mt-1 pl-1">Must be active on WhatsApp to receive SOS alerts.</p>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <Button variant="secondary" className="flex-1" onClick={onClose}>Cancel</Button>
+            <Button className="flex-1" loading={saving} icon={<Save size={15} />} onClick={handleSave}>
+              Save Contact
+            </Button>
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+}
 export default function ProfilePage() {
   const navigate = useNavigate();
   const toast    = useToast();
   const { profile, isVerified, isAdmin, signOut, refreshProfile, updateProfile } = useAuth();
 
-  const [avatarOpen, setAvatarOpen]       = useState(false);
+  const [avatarOpen,     setAvatarOpen]     = useState(false);
+  const [emergencyOpen,  setEmergencyOpen]  = useState(false);
   const [notifications, setNotifications] = useState(profile?.preferences?.notifications ?? true);
   const [rideUpdates,   setRideUpdates]   = useState(profile?.preferences?.rideUpdates   ?? true);
   const [womenOnly,     setWomenOnly]     = useState(profile?.preferences?.womenOnly     ?? false);
@@ -333,6 +452,42 @@ export default function ProfilePage() {
           )}
         </Section>
 
+        {/* ── Emergency Contact ── */}
+        <Section title="Emergency Contact">
+          {profile?.emergency_contact?.phone ? (
+            <ActionRow
+              icon={<AlertTriangle size={16} className="text-red-500" />}
+              label={profile.emergency_contact.name || 'Emergency Contact'}
+              value={`+91 ${profile.emergency_contact.phone} · Tap SOS to alert via WhatsApp`}
+              onClick={() => setEmergencyOpen(true)}
+            />
+          ) : (
+            <div className="px-4 py-4">
+              <div className="bg-red-50 border border-red-100 rounded-2xl p-4 flex items-start gap-3">
+                <AlertTriangle size={18} className="text-red-500 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-sm font-bold text-red-700">No emergency contact set</p>
+                  <p className="text-xs text-red-500 mt-0.5 mb-3">
+                    Add a contact to receive your location via WhatsApp when you tap SOS during a ride.
+                  </p>
+                  <Button size="sm" variant="danger" onClick={() => setEmergencyOpen(true)}
+                    icon={<Phone size={14} />}>
+                    Add Emergency Contact
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+          {profile?.emergency_contact?.phone && (
+            <div className="px-4 pb-3">
+              <button onClick={() => setEmergencyOpen(true)}
+                className="text-xs text-brand-600 font-semibold hover:text-brand-700 transition-colors">
+                Edit contact →
+              </button>
+            </div>
+          )}
+        </Section>
+
         {/* ── Verification ── */}
         <Section title="Verification">
           <ActionRow
@@ -349,11 +504,14 @@ export default function ProfilePage() {
 
         {/* ── Ride Preferences ── */}
         <Section title="Ride Preferences">
-          <ActionRow icon={<Car size={16} />}
-            label="Women Only Rides" value="Show only female drivers"
-            toggle toggled={womenOnly}
-            onToggle={val => { setWomenOnly(val); handlePrefToggle('womenOnly', val); }}
-          />
+          {/* Women Only toggle — only shown to female users */}
+          {profile?.gender === 'female' && (
+            <ActionRow icon={<Users size={16} />}
+              label="Women Only Rides" value="Show only female drivers"
+              toggle toggled={womenOnly}
+              onToggle={val => { setWomenOnly(val); handlePrefToggle('womenOnly', val); }}
+            />
+          )}
           <ActionRow icon={<Shield size={16} />}
             label="Auto-share Location" value="Share with emergency contact during rides"
             toggle toggled={true}
@@ -405,6 +563,14 @@ export default function ProfilePage() {
       <AvatarSheet
         open={avatarOpen}
         onClose={() => setAvatarOpen(false)}
+        profile={profile}
+        onSaved={refreshProfile}
+      />
+
+      {/* Emergency contact sheet */}
+      <EmergencyContactSheet
+        open={emergencyOpen}
+        onClose={() => setEmergencyOpen(false)}
         profile={profile}
         onSaved={refreshProfile}
       />

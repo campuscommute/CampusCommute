@@ -289,6 +289,14 @@ function VerificationPanel() {
                     <td className="px-4 py-3.5 font-mono text-xs text-surface-500">{req.phone ?? '—'}</td>
                     <td className="px-4 py-3.5">
                       <div className="flex flex-col gap-1">
+                        {/* Gender badge — admin must verify this matches the ID */}
+                        {req.gender && (
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full w-fit ${
+                            req.gender === 'female' ? 'bg-pink-50 text-pink-700' : 'bg-surface-100 text-surface-600'
+                          } capitalize`}>
+                            {req.gender}
+                          </span>
+                        )}
                         {aiStatusBadge(req.ai_check_status)}
                         {req.ai_check_detail && (
                           <p className="text-[10px] text-surface-400 max-w-[140px] truncate" title={req.ai_check_detail}>

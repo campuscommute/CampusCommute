@@ -284,8 +284,32 @@ export default function LiveRidePage() {
 
   const handleSOS = () => {
     setSosActive(true);
-    toast('SOS alert sent to emergency contacts!', 'error', 5000);
     setTimeout(() => setSosActive(false), 4000);
+
+    const ec = profile?.emergency_contact;
+    if (ec?.phone) {
+      const name    = ec.name || 'Emergency Contact';
+      const coords  = hasLiveLocation
+        ? `https://maps.google.com/?q=${driverLat},${driverLng}`
+        : 'Location not available yet';
+      const riderName  = profile?.name ?? 'A Campus Commute user';
+      const driverInfo = driverName !== 'Your Driver'
+        ? `Driver: ${driverName}${plate !== '—' ? ` (${plate})` : ''}`
+        : '';
+      const msg = encodeURIComponent(
+        `🚨 SOS ALERT from Campus Commute\n\n` +
+        `${riderName} needs help!\n\n` +
+        `📍 Live Location: ${coords}\n` +
+        `🚗 Route: ${fromLabel} → ${toLabel}\n` +
+        `${driverInfo}\n\n` +
+        `Please check on them immediately.`
+      );
+      const whatsappUrl = `https://wa.me/91${ec.phone}?text=${msg}`;
+      window.open(whatsappUrl, '_blank');
+      toast(`SOS sent to ${name} via WhatsApp!`, 'error', 6000);
+    } else {
+      toast('SOS activated! Set an emergency contact in your profile for WhatsApp alerts.', 'error', 5000);
+    }
   };
 
   const timeAgo = (d) => {
