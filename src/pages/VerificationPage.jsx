@@ -403,7 +403,7 @@ export default function VerificationPage() {
     idFile: null, name: '', college: '', enroll: '', selfieFile: null,
   });
   const toast   = useToast();
-  const { user, profile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
 
   const handleStep1 = (data) => {
     setVerificationData(prev => ({ ...prev, ...data }));
@@ -427,12 +427,13 @@ export default function VerificationPage() {
         enrollmentNo:  verificationData.enroll,
         collegeIdFile: verificationData.idFile,
         selfieFile,
-        // If AI flagged it, mark as suspicious so admin sees it prioritised
         extraData: aiResult?.status === 'suspicious'
           ? { verification_status: 'pending', ai_check_status: 'suspicious' }
           : {},
       });
 
+      // Refresh profile so verification_status shows as 'pending' immediately
+      await refreshProfile();
       setStep(2);
       toast('Documents submitted successfully!', 'success');
     } catch (err) {

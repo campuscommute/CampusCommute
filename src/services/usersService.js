@@ -40,18 +40,24 @@ export async function uploadAvatar(userId, file) {
 
 // ─── Submit verification docs ─────────────────────────────────────────────────
 export async function submitVerification(userId, { college, enrollmentNo, collegeIdFile, selfieFile }) {
-  // Get current auth session uid (may differ from profile.id when using auth_id)
   const { data: { session } } = await supabase.auth.getSession();
   const authUid = session?.user?.id ?? userId;
 
   const upload = async (file, folder) => {
     const ext  = file.name.split('.').pop();
-    // Use authUid as folder name so storage RLS (auth.uid() = folder) passes
     const path = `${folder}/${authUid}-${Date.now()}.${ext}`;
     const { error } = await supabase.storage
       .from('campus-commute')
       .upload(path, file, { upsert: true });
-    if (error) throw error;
+    if (error) {
+      // Bucket not found — throw a helpful message
+      if (error.message?.includes('Bucket not found') || error.statusCode === '404') {
+        throw new Error(
+          'Storage bucket not set up. Please run supabase/migrations/create_storage_bucket.sql in Supabase SQL Editor first.'
+        );
+      }
+      throw error;
+    }
     return supabase.storage.from('campus-commute').getPublicUrl(path).data.publicUrl;
   };
 
@@ -66,26 +72,28 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
     ...(selfieUrl    && { selfie_url:     selfieUrl    }),
   };
 
-  // Update by id first, fall back to auth_id match
+  // Try update by profile id first
   let { data, error } = await supabase
     .from('profiles')
     .update(updates)
     .eq('id', userId)
     .select()
-    .single();
+    .maybeSingle();
 
-  if (error || !data) {
-    // Try updating via auth_id (user signed in on new device)
+  if (!data) {
+    // Fall back to auth_id match (new device login)
     const res = await supabase
       .from('profiles')
       .update(updates)
       .eq('auth_id', authUid)
       .select()
-      .single();
+      .maybeSingle();
     if (res.error) throw res.error;
     data = res.data;
   }
 
+  if (error) throw error;
+  if (!data) throw new Error('Could not update profile. Please try again.');
   return data;
 }
 

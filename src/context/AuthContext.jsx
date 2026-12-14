@@ -52,6 +52,32 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
+  // ─── Subscribe to own profile changes (e.g. admin approves verification) ───
+  useEffect(() => {
+    if (!profile?.id) return;
+
+    const channel = supabase
+      .channel(`profile_changes:${profile.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event:  'UPDATE',
+          schema: 'public',
+          table:  'profiles',
+          filter: `id=eq.${profile.id}`,
+        },
+        (payload) => {
+          // Admin updated our profile (e.g. approved verification)
+          const updated = { ...profile, ...payload.new };
+          setProfile(updated);
+          writeCachedProfile(updated);
+        }
+      )
+      .subscribe();
+
+    return () => { channel.unsubscribe(); };
+  }, [profile?.id]);
+
   useEffect(() => {
     const timeout = setTimeout(() => setLoading(false), cached ? 600 : 3000);
 

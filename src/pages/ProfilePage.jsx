@@ -289,6 +289,9 @@ export default function ProfilePage() {
   const toast     = useToast();
   const { profile, isAuthenticated, isVerified, isAdmin, signOut, refreshProfile, updateProfile } = useAuth();
 
+  // Always fetch fresh profile on mount to reflect any admin changes (e.g. verification)
+  useEffect(() => { refreshProfile?.(); }, []);
+
   const [editOpen, setEditOpen]         = useState(false);
   const [notifications, setNotifications] = useState(
     profile?.preferences?.notifications ?? true
