@@ -1,10 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  AUTH — instant load via localStorage cache
-// ─────────────────────────────────────────────────────────────────────────────
-
 const AuthContext  = createContext(null);
 const PROFILE_KEY  = 'cc_profile_cache';
 
@@ -32,6 +28,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(!cached);
 
+  // ─── Fetch profile by auth uid (tries both id and auth_id) ───────────────
   const fetchProfile = useCallback(async (userId) => {
     const { data } = await supabase
       .from('profiles')
@@ -42,42 +39,32 @@ export function AuthProvider({ children }) {
     if (data) {
       setProfile(data);
       writeCachedProfile(data);
-      // If admin, refresh JWT so app_metadata.role claim is current
+      // Fire-and-forget JWT sync for RLS — does NOT affect isAdmin
       if (data.role === 'admin') {
-        supabase.auth.refreshSession().then(({ data: refreshed }) => {
-          if (refreshed?.session) setSession(refreshed.session);
-        }).catch(() => {});
+        supabase.auth.refreshSession().catch(() => {});
       }
     }
     return data;
   }, []);
 
-  // ─── Subscribe to own profile changes (e.g. admin approves verification) ───
+  // ─── Realtime: watch own profile for admin-triggered changes ─────────────
   useEffect(() => {
     if (!profile?.id) return;
-
     const channel = supabase
-      .channel(`profile_changes:${profile.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event:  'UPDATE',
-          schema: 'public',
-          table:  'profiles',
-          filter: `id=eq.${profile.id}`,
-        },
-        (payload) => {
-          // Admin updated our profile (e.g. approved verification)
-          const updated = { ...profile, ...payload.new };
-          setProfile(updated);
-          writeCachedProfile(updated);
-        }
-      )
+      .channel(`profile_own:${profile.id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'profiles',
+        filter: `id=eq.${profile.id}`,
+      }, (payload) => {
+        const updated = { ...profile, ...payload.new };
+        setProfile(updated);
+        writeCachedProfile(updated);
+      })
       .subscribe();
-
     return () => { channel.unsubscribe(); };
   }, [profile?.id]);
 
+  // ─── Boot: restore session and load profile ───────────────────────────────
   useEffect(() => {
     const timeout = setTimeout(() => setLoading(false), cached ? 600 : 3000);
 
@@ -92,16 +79,22 @@ export function AuthProvider({ children }) {
         writeCachedProfile(null);
         setLoading(false);
       }
-    }).catch(() => {
-      clearTimeout(timeout);
-      setLoading(false);
-    });
+    }).catch(() => { clearTimeout(timeout); setLoading(false); });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => {
       setSession(s);
       setUser(s?.user ?? null);
       if (s?.user) {
-        fetchProfile(s.user.id);
+        // If cached profile already matches this session don't re-fetch
+        // — prevents race where onAuthStateChange fires after signInWithPhone
+        // already set the correct admin profile
+        const cached = readCachedProfile();
+        const uid = s.user.id;
+        if (cached && (cached.id === uid || cached.auth_id === uid)) {
+          setProfile(cached);
+        } else {
+          fetchProfile(uid);
+        }
       } else {
         setProfile(null);
         writeCachedProfile(null);
@@ -162,6 +155,7 @@ export function AuthProvider({ children }) {
     if (cleanPhone.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
     if (!/^\d{4}$/.test(pin))     throw new Error('PIN must be 4 digits.');
 
+    // Load profile row first — includes role so isAdmin works immediately
     const { data: prof, error: profErr } = await supabase
       .from('profiles')
       .select('id, phone, pin_hash, auth_id, role, name, email, college, gender')
@@ -191,11 +185,15 @@ export function AuthProvider({ children }) {
     if (anonErr) throw new Error(anonErr.message);
 
     const newUid = anonData.user.id;
+
+    // Update auth_id so this session is linked to the profile
     await supabase.from('profiles').update({
       auth_id:  newUid,
       ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, cleanPhone) }),
     }).eq('id', prof.id);
 
+    // Fetch full profile (with role) and cache it NOW — before
+    // onAuthStateChange fires — so isAdmin is correct immediately
     const fullProfile = await fetchProfile(newUid);
     return { ...anonData, profile: fullProfile };
   }, [fetchProfile]);
@@ -225,11 +223,9 @@ export function AuthProvider({ children }) {
     return data;
   }, [user, profile]);
 
-  const isAdminCheck = (
-    profile?.role === 'admin' ||
-    session?.user?.app_metadata?.role === 'admin' ||
-    isAdminPhone(profile?.phone)
-  );
+  // ─── isAdmin: purely from DB profile.role — no JWT dependency ────────────
+  // JWT claims can be stale after re-login; profile.role is always current
+  const isAdminCheck = profile?.role === 'admin' || isAdminPhone(profile?.phone);
 
   return (
     <AuthContext.Provider value={{
