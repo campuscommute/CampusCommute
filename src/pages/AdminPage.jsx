@@ -327,10 +327,15 @@ function VerificationPanel() {
 // ─── Users panel ─────────────────────────────────────────────────────────────
 function UsersPanel() {
   const toast = useToast();
-  const [users,   setUsers]   = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [search,  setSearch]  = useState('');
-  const [filter,  setFilter]  = useState('all');
+  const [users,      setUsers]      = useState([]);
+  const [loading,    setLoading]    = useState(true);
+  const [search,     setSearch]     = useState('');
+  const [filter,     setFilter]     = useState('all');
+  const [actionUser, setActionUser] = useState(null); // { id, name, phone } for confirm dialog
+  const [banning,    setBanning]    = useState(false);
+  const [banned,     setBanned]     = useState([]);
+  const [bannedLoading, setBannedLoading] = useState(false);
+  const [tab,        setTab]        = useState('users'); // 'users' | 'banned'
 
   const load = () => {
     setLoading(true);
@@ -340,17 +345,61 @@ function UsersPanel() {
       .finally(() => setLoading(false));
   };
 
+  const loadBanned = () => {
+    setBannedLoading(true);
+    supabase.from('banned_numbers')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (error) toast(error.message, 'error');
+        else setBanned(data ?? []);
+      })
+      .finally(() => setBannedLoading(false));
+  };
+
   useEffect(() => { load(); }, []);
+  useEffect(() => { if (tab === 'banned') loadBanned(); }, [tab]);
+
+  const handleDeleteAndBan = async (user) => {
+    if (!window.confirm(`Delete account of "${user.name}" and permanently ban their number ${user.phone}?\n\nThis cannot be undone.`)) return;
+    setBanning(true);
+    try {
+      const { data, error } = await supabase.rpc('admin_delete_and_ban_user', {
+        p_profile_id: user.id,
+        p_reason:     'Fake/duplicate account — banned by admin',
+      });
+      if (error) throw error;
+      if (!data) throw new Error('Delete failed — check RLS policies.');
+      toast(`${user.name} deleted and ${user.phone} banned permanently`, 'success');
+      setUsers(prev => prev.filter(u => u.id !== user.id));
+      setActionUser(null);
+    } catch (err) {
+      toast(err.message || 'Action failed', 'error');
+    } finally {
+      setBanning(false);
+    }
+  };
+
+  const handleUnban = async (bannedId, phone) => {
+    if (!window.confirm(`Unban number ${phone}?`)) return;
+    const { error } = await supabase.from('banned_numbers').delete().eq('id', bannedId);
+    if (error) { toast(error.message, 'error'); return; }
+    setBanned(prev => prev.filter(b => b.id !== bannedId));
+    toast(`${phone} unbanned`, 'success');
+  };
 
   const filtered = users.filter(u =>
-    filter === 'verified' ? u.is_verified :
+    filter === 'verified'   ? u.is_verified :
     filter === 'unverified' ? !u.is_verified : true
   );
 
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <h2 className="text-xl font-black text-surface-950">All Users <span className="text-sm font-semibold text-surface-400">({users.length})</span></h2>
+        <h2 className="text-xl font-black text-surface-950">
+          User Management
+          <span className="ml-2 text-sm font-semibold text-surface-400">({users.length} users)</span>
+        </h2>
         <div className="flex gap-2">
           <input type="text" placeholder="Search name…" value={search}
             onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && load()}
@@ -358,55 +407,163 @@ function UsersPanel() {
           <Button size="sm" variant="secondary" onClick={load} icon={<RefreshCw size={13} />}>Search</Button>
         </div>
       </div>
-      <div className="flex gap-2 mb-4">
-        {[['all','All'],['verified','Verified'],['unverified','Unverified']].map(([val, label]) => (
-          <button key={val} onClick={() => setFilter(val)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${filter === val ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-surface-600 border-surface-200 hover:border-brand-300'}`}>
+
+      {/* Sub-tabs */}
+      <div className="flex gap-1 bg-surface-100 rounded-2xl p-1 mb-4 w-fit">
+        {[['users','All Users'], ['banned','Banned Numbers']].map(([val, label]) => (
+          <button key={val} onClick={() => setTab(val)}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${tab === val ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-700'}`}>
             {label}
+            {val === 'banned' && banned.length > 0 && (
+              <span className="ml-1.5 bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full text-[10px] font-bold">{banned.length}</span>
+            )}
           </button>
         ))}
       </div>
-      <div className="bg-white rounded-3xl card-shadow border border-surface-50 overflow-hidden">
-        {loading ? (
-          <div className="p-8 space-y-3">{[1,2,3,4,5].map(i => <div key={i} className="h-12 bg-surface-50 rounded-2xl animate-pulse" />)}</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-12 text-center text-surface-400">No users found.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="border-b border-surface-100">
-                {['User','Phone','College','Status','Rides','Rating','Joined'].map(h => (
-                  <th key={h} className="text-left px-4 py-3.5 text-xs font-bold text-surface-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
-                ))}
-              </tr></thead>
-              <tbody>
-                {filtered.map((u, i) => (
-                  <motion.tr key={u.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.03 }}
-                    className="border-b border-surface-50 last:border-0 hover:bg-surface-50/50 transition-colors">
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <Avatar name={u.name} size="sm" verified={u.is_verified} />
-                        <div>
-                          <p className="font-semibold text-surface-900">{u.name}</p>
-                          <p className="text-xs text-surface-400 capitalize">{u.gender ?? '—'}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 font-mono text-xs text-surface-500">{u.phone ?? '—'}</td>
-                    <td className="px-4 py-3.5 text-surface-600 max-w-[120px] truncate">{u.college ?? '—'}</td>
-                    <td className="px-4 py-3.5"><Badge variant={u.is_verified ? 'success' : 'warning'}>{u.is_verified ? 'Verified' : 'Unverified'}</Badge></td>
-                    <td className="px-4 py-3.5 font-semibold text-surface-700 text-center">{u.total_rides ?? 0}</td>
-                    <td className="px-4 py-3.5">{u.rating ? <span className="font-semibold text-amber-600">★ {Number(u.rating).toFixed(1)}</span> : <span className="text-surface-300">—</span>}</td>
-                    <td className="px-4 py-3.5 text-surface-400 text-xs font-medium whitespace-nowrap">
-                      {u.created_at ? new Date(u.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
-                    </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
+
+      {/* ── Users list ── */}
+      {tab === 'users' && (
+        <>
+          <div className="flex gap-2 mb-4">
+            {[['all','All'],['verified','Verified'],['unverified','Unverified']].map(([val, label]) => (
+              <button key={val} onClick={() => setFilter(val)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${filter === val ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-surface-600 border-surface-200 hover:border-brand-300'}`}>
+                {label}
+              </button>
+            ))}
           </div>
+
+          <div className="bg-white rounded-3xl card-shadow border border-surface-50 overflow-hidden">
+            {loading ? (
+              <div className="p-8 space-y-3">{[1,2,3,4,5].map(i => <div key={i} className="h-12 bg-surface-50 rounded-2xl animate-pulse" />)}</div>
+            ) : filtered.length === 0 ? (
+              <div className="p-12 text-center text-surface-400">No users found.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b border-surface-100">
+                    {['User','Phone','College','Status','Rides','Joined','Actions'].map(h => (
+                      <th key={h} className="text-left px-4 py-3.5 text-xs font-bold text-surface-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
+                    ))}
+                  </tr></thead>
+                  <tbody>
+                    {filtered.map((u, i) => (
+                      <motion.tr key={u.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.03 }}
+                        className="border-b border-surface-50 last:border-0 hover:bg-surface-50/50 transition-colors">
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar name={u.name} size="sm" verified={u.is_verified} />
+                            <div>
+                              <p className="font-semibold text-surface-900">{u.name}</p>
+                              <p className="text-xs text-surface-400 capitalize">{u.gender ?? '—'}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-xs text-surface-500">{u.phone ?? '—'}</td>
+                        <td className="px-4 py-3.5 text-surface-600 max-w-[120px] truncate">{u.college ?? '—'}</td>
+                        <td className="px-4 py-3.5">
+                          <Badge variant={u.is_verified ? 'success' : 'warning'}>
+                            {u.is_verified ? 'Verified' : 'Unverified'}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3.5 font-semibold text-surface-700 text-center">{u.total_rides ?? 0}</td>
+                        <td className="px-4 py-3.5 text-surface-400 text-xs font-medium whitespace-nowrap">
+                          {u.created_at ? new Date(u.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <button
+                            onClick={() => setActionUser(u)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 transition-colors border border-red-100 whitespace-nowrap"
+                          >
+                            <X size={12} /> Delete & Ban
+                          </button>
+                        </td>
+                      </motion.tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ── Banned numbers ── */}
+      {tab === 'banned' && (
+        <div className="bg-white rounded-3xl card-shadow border border-surface-50 overflow-hidden">
+          {bannedLoading ? (
+            <div className="p-8 space-y-3">{[1,2,3].map(i => <div key={i} className="h-12 bg-surface-50 rounded-2xl animate-pulse" />)}</div>
+          ) : banned.length === 0 ? (
+            <div className="p-12 text-center text-surface-400">
+              <Shield size={36} className="text-surface-200 mx-auto mb-3" />
+              <p className="font-bold text-surface-700">No banned numbers</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b border-surface-100">
+                  {['Phone Number','Reason','Banned On','Actions'].map(h => (
+                    <th key={h} className="text-left px-4 py-3.5 text-xs font-bold text-surface-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
+                  ))}
+                </tr></thead>
+                <tbody>
+                  {banned.map((b, i) => (
+                    <motion.tr key={b.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.05 }}
+                      className="border-b border-surface-50 last:border-0 hover:bg-red-50/30 transition-colors">
+                      <td className="px-4 py-3.5 font-mono font-bold text-red-600">+91 {b.phone}</td>
+                      <td className="px-4 py-3.5 text-surface-600 max-w-[200px] truncate">{b.reason ?? '—'}</td>
+                      <td className="px-4 py-3.5 text-surface-400 text-xs whitespace-nowrap">
+                        {new Date(b.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <button
+                          onClick={() => handleUnban(b.id, b.phone)}
+                          className="px-3 py-1.5 rounded-xl bg-green-50 text-green-700 text-xs font-bold hover:bg-green-100 transition-colors border border-green-100"
+                        >
+                          Unban
+                        </button>
+                      </td>
+                    </motion.tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Confirm Delete & Ban dialog ── */}
+      <AnimatePresence>
+        {actionUser && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-surface-950/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+              className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl"
+            >
+              <div className="w-14 h-14 rounded-2xl bg-red-50 flex items-center justify-center mx-auto mb-4">
+                <X size={28} className="text-red-500" />
+              </div>
+              <h3 className="text-xl font-black text-surface-950 text-center mb-1">Delete & Ban User</h3>
+              <p className="text-surface-500 text-sm text-center mb-5">
+                This will permanently delete <strong>{actionUser.name}</strong>'s account and ban their number{' '}
+                <strong className="font-mono text-red-600">{actionUser.phone}</strong> from ever registering again.
+              </p>
+              <div className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-5 text-xs text-red-600 font-medium text-center">
+                This action cannot be undone.
+              </div>
+              <div className="flex gap-3">
+                <Button variant="secondary" className="flex-1" onClick={() => setActionUser(null)}>Cancel</Button>
+                <Button variant="danger" className="flex-1" loading={banning} onClick={() => handleDeleteAndBan(actionUser)}>
+                  Delete & Ban
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
         )}
-      </div>
+      </AnimatePresence>
     </div>
   );
 }

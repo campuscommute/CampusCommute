@@ -119,6 +119,10 @@ export function AuthProvider({ children }) {
       .from('profiles').select('id').eq('phone', cleanPhone).maybeSingle();
     if (byPhone) throw new Error('This mobile number is already registered. Try logging in.');
 
+    // Check if phone is banned
+    const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
+    if (isBanned) throw new Error('This mobile number has been banned from Campus Commute.');
+
     const { data: byEmail } = await supabase
       .from('profiles').select('id').eq('email', email.trim().toLowerCase()).maybeSingle();
     if (byEmail) throw new Error('This email is already registered. Try logging in.');
@@ -167,6 +171,10 @@ export function AuthProvider({ children }) {
 
     // If multiple profiles found, pick the admin one, otherwise the first
     const prof = profiles.find(p => p.role === 'admin') ?? profiles[0];
+
+    // Check if this phone is banned
+    const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
+    if (isBanned) throw new Error('This mobile number has been banned from Campus Commute.');
 
     if (prof.pin_hash && !verifyPin(pin, cleanPhone, prof.pin_hash)) {
       throw new Error('Incorrect PIN. Please try again.');
