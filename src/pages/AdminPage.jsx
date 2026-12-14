@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  AlertTriangle, BarChart2, Car, CheckCircle, ChevronRight,
+  AlertTriangle, BarChart2, Bot, Car, CheckCircle, ChevronRight,
   Clock, GraduationCap, HelpCircle, LayoutDashboard,
   MessageSquare, RefreshCw, Send, Shield, TrendingUp,
   Users, X, XCircle
@@ -169,18 +169,23 @@ function VerificationPanel() {
   const toast = useToast();
   const [requests, setRequests] = useState([]);
   const [loading,  setLoading]  = useState(true);
+  const [filter,   setFilter]   = useState('all'); // all | suspicious | normal
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true);
     supabase.from('profiles')
-      .select('id, name, college, enrollment_no, college_id_url, selfie_url, verification_status, gender, phone, created_at')
+      .select('id, name, college, enrollment_no, college_id_url, selfie_url, verification_status, gender, phone, created_at, ai_check_status, ai_check_detail, ai_face_confidence, ai_is_ai_generated')
       .eq('verification_status', 'pending')
+      .order('ai_check_status', { ascending: false }) // suspicious first
       .order('created_at', { ascending: false })
       .then(({ data, error }) => {
         if (error) toast(error.message, 'error');
         else setRequests(data ?? []);
       })
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => { load(); }, []);
 
   const handleAction = async (id, action) => {
     try {
@@ -190,16 +195,52 @@ function VerificationPanel() {
     } catch (err) { toast(err.message || 'Action failed', 'error'); }
   };
 
+  const filtered = requests.filter(r => {
+    if (filter === 'suspicious') return r.ai_check_status === 'suspicious';
+    if (filter === 'normal')     return r.ai_check_status !== 'suspicious';
+    return true;
+  });
+
+  const suspiciousCount = requests.filter(r => r.ai_check_status === 'suspicious').length;
+
+  const aiStatusBadge = (status) => {
+    if (!status || status === 'unchecked') return <Badge variant="neutral">Not checked</Badge>;
+    if (status === 'passed')     return <Badge variant="success">AI Passed</Badge>;
+    if (status === 'suspicious') return <Badge variant="warning">AI Flagged</Badge>;
+    if (status === 'failed')     return <Badge variant="danger">AI Failed</Badge>;
+    return null;
+  };
+
   return (
     <div>
-      <h2 className="text-xl font-black text-surface-950 mb-4">
-        Verification Requests
-        {requests.length > 0 && <span className="ml-2 text-sm font-semibold text-red-500">({requests.length} pending)</span>}
-      </h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <h2 className="text-xl font-black text-surface-950">
+          Verification Requests
+          {requests.length > 0 && <span className="ml-2 text-sm font-semibold text-red-500">({requests.length} pending)</span>}
+        </h2>
+        <button onClick={load} className="flex items-center gap-1.5 text-xs text-surface-400 hover:text-brand-600 transition-colors font-semibold">
+          <RefreshCw size={13} /> Refresh
+        </button>
+      </div>
+
+      {/* Filter chips */}
+      <div className="flex gap-2 mb-4 flex-wrap">
+        {[['all','All'], ['suspicious', `Flagged by AI ${suspiciousCount > 0 ? `(${suspiciousCount})` : ''}`], ['normal','Normal']].map(([val, label]) => (
+          <button key={val} onClick={() => setFilter(val)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+              filter === val
+                ? val === 'suspicious' ? 'bg-amber-500 text-white border-amber-500' : 'bg-brand-600 text-white border-brand-600'
+                : 'bg-white text-surface-600 border-surface-200 hover:border-brand-300'
+            }`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="bg-white rounded-3xl card-shadow border border-surface-50 overflow-hidden">
         {loading ? (
           <div className="p-8 space-y-3">{[1,2,3].map(i => <div key={i} className="h-14 bg-surface-50 rounded-2xl animate-pulse" />)}</div>
-        ) : requests.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <div className="p-12 text-center">
             <CheckCircle size={40} className="text-green-400 mx-auto mb-3" />
             <p className="font-bold text-surface-700">All caught up!</p>
@@ -209,14 +250,16 @@ function VerificationPanel() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b border-surface-100">
-                {['Student','College','Enroll No.','Phone','Documents','Actions'].map(h => (
+                {['Student','College','Phone','AI Check','Documents','Actions'].map(h => (
                   <th key={h} className="text-left px-4 py-3.5 text-xs font-bold text-surface-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
                 ))}
               </tr></thead>
               <tbody>
-                {requests.map((req, i) => (
+                {filtered.map((req, i) => (
                   <motion.tr key={req.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.05 }}
-                    className="border-b border-surface-50 last:border-0 hover:bg-surface-50/50 transition-colors">
+                    className={`border-b border-surface-50 last:border-0 transition-colors ${
+                      req.ai_check_status === 'suspicious' ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-surface-50/50'
+                    }`}>
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-2.5">
                         <Avatar name={req.name} size="sm" />
@@ -226,11 +269,20 @@ function VerificationPanel() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-surface-600 font-medium">{req.college ?? '—'}</td>
-                    <td className="px-4 py-3.5 font-mono text-xs text-surface-500">{req.enrollment_no ?? '—'}</td>
+                    <td className="px-4 py-3.5 text-surface-600 font-medium max-w-[120px] truncate">{req.college ?? '—'}</td>
                     <td className="px-4 py-3.5 font-mono text-xs text-surface-500">{req.phone ?? '—'}</td>
                     <td className="px-4 py-3.5">
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-col gap-1">
+                        {aiStatusBadge(req.ai_check_status)}
+                        {req.ai_check_detail && (
+                          <p className="text-[10px] text-surface-400 max-w-[140px] truncate" title={req.ai_check_detail}>
+                            {req.ai_check_detail}
+                          </p>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex gap-1.5 flex-wrap">
                         {req.college_id_url
                           ? <a href={req.college_id_url} target="_blank" rel="noreferrer" className="text-xs px-2 py-1 rounded-lg font-semibold bg-green-50 text-green-700 hover:bg-green-100">View ID</a>
                           : <span className="text-xs px-2 py-1 rounded-lg font-semibold bg-red-50 text-red-600">No ID</span>}
@@ -687,32 +739,186 @@ function SupportPanel() {
   );
 }
 
+// ─── Suspicious Users panel ───────────────────────────────────────────────────
+function SuspiciousPanel() {
+  const toast = useToast();
+  const [users,   setUsers]   = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = () => {
+    setLoading(true);
+    supabase.from('profiles')
+      .select('id, name, phone, college, gender, is_verified, verification_status, created_at, ai_check_status, ai_check_detail, ai_face_confidence, ai_is_ai_generated, college_id_url, selfie_url')
+      .eq('ai_check_status', 'suspicious')
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (error) toast(error.message, 'error');
+        else setUsers(data ?? []);
+      })
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const handleAction = async (id, action) => {
+    try {
+      if (action === 'clear') {
+        // Clear the suspicious flag — admin reviewed and it looks legitimate
+        await supabase.from('profiles').update({ ai_check_status: 'passed', ai_check_detail: 'Manually cleared by admin.' }).eq('id', id);
+        setUsers(prev => prev.filter(u => u.id !== id));
+        toast('User cleared — flag removed', 'success');
+      } else if (action === 'reject') {
+        await reviewVerification(id, 'reject');
+        await supabase.from('profiles').update({ ai_check_status: 'failed' }).eq('id', id);
+        setUsers(prev => prev.filter(u => u.id !== id));
+        toast('Verification rejected', 'error');
+      } else if (action === 'approve') {
+        await reviewVerification(id, 'approve');
+        await supabase.from('profiles').update({ ai_check_status: 'passed' }).eq('id', id);
+        setUsers(prev => prev.filter(u => u.id !== id));
+        toast('User approved!', 'success');
+      }
+    } catch (err) { toast(err.message || 'Action failed', 'error'); }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h2 className="text-xl font-black text-surface-950 flex items-center gap-2">
+            <Bot size={20} className="text-amber-500" />
+            AI-Flagged Users
+            {users.length > 0 && <span className="text-sm font-semibold text-amber-600">({users.length})</span>}
+          </h2>
+          <p className="text-surface-400 text-sm mt-0.5">These users were flagged by AI during selfie verification. Review and approve or reject.</p>
+        </div>
+        <button onClick={load} className="flex items-center gap-1.5 text-xs text-surface-400 hover:text-brand-600 transition-colors font-semibold">
+          <RefreshCw size={13} /> Refresh
+        </button>
+      </div>
+
+      {/* How AI flagging works */}
+      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5">
+        <div className="flex items-start gap-3">
+          <Bot size={18} className="text-amber-600 mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-semibold text-amber-800 text-sm">How AI detection works</p>
+            <p className="text-amber-700 text-xs mt-1 leading-relaxed">
+              When a user submits their selfie, our AI checks for: (1) a real face is present,
+              (2) the image is not AI-generated (Midjourney, DALL-E, etc.), (3) the face type
+              is real (not a drawing or printed photo). Users flagged here need manual review —
+              false positives are possible. View their documents before deciding.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="space-y-4">{[1,2,3].map(i => <div key={i} className="bg-white rounded-3xl h-32 animate-pulse card-shadow border border-surface-50" />)}</div>
+      ) : users.length === 0 ? (
+        <div className="bg-white rounded-3xl p-12 text-center card-shadow border border-surface-100">
+          <CheckCircle size={40} className="text-green-400 mx-auto mb-3" />
+          <p className="font-bold text-surface-700">No flagged users</p>
+          <p className="text-surface-400 text-sm mt-1">All submitted selfies passed AI verification.</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {users.map((u, i) => (
+            <motion.div key={u.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.06 }}
+              className="bg-white rounded-3xl p-5 card-shadow border border-amber-100">
+
+              {/* User row */}
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div className="flex items-center gap-3">
+                  <Avatar name={u.name} size="md" />
+                  <div>
+                    <p className="font-bold text-surface-900">{u.name}</p>
+                    <p className="text-xs text-surface-400">
+                      {u.phone ?? '—'} · {u.college ?? '—'} · <span className="capitalize">{u.gender ?? '—'}</span>
+                    </p>
+                  </div>
+                </div>
+                <Badge variant="warning">AI Flagged</Badge>
+              </div>
+
+              {/* AI flag reason */}
+              <div className="bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3 mb-4">
+                <p className="text-xs font-bold text-amber-700 mb-1 flex items-center gap-1.5">
+                  <Bot size={12} /> AI Detection Result
+                </p>
+                <p className="text-xs text-amber-600">{u.ai_check_detail ?? 'No detail available.'}</p>
+                <div className="flex gap-3 mt-2 text-[10px] text-amber-600 font-semibold">
+                  {u.ai_face_confidence != null && (
+                    <span>Face confidence: {Math.round(Number(u.ai_face_confidence) * 100)}%</span>
+                  )}
+                  {u.ai_is_ai_generated && (
+                    <span className="text-red-600">AI-generated image detected</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Document links */}
+              <div className="flex gap-2 mb-4 flex-wrap">
+                {u.college_id_url
+                  ? <a href={u.college_id_url} target="_blank" rel="noreferrer" className="text-xs px-3 py-1.5 rounded-xl font-semibold bg-green-50 text-green-700 hover:bg-green-100 border border-green-100">View College ID</a>
+                  : <span className="text-xs px-3 py-1.5 rounded-xl font-semibold bg-red-50 text-red-600 border border-red-100">No College ID</span>}
+                {u.selfie_url
+                  ? <a href={u.selfie_url} target="_blank" rel="noreferrer" className="text-xs px-3 py-1.5 rounded-xl font-semibold bg-green-50 text-green-700 hover:bg-green-100 border border-green-100">View Selfie</a>
+                  : <span className="text-xs px-3 py-1.5 rounded-xl font-semibold bg-red-50 text-red-600 border border-red-100">No Selfie</span>}
+              </div>
+
+              {/* Admin actions */}
+              <div className="flex gap-2 flex-wrap">
+                <Button size="xs" variant="success" icon={<CheckCircle size={12} />} onClick={() => handleAction(u.id, 'approve')}>
+                  Approve & Verify
+                </Button>
+                <Button size="xs" variant="secondary" icon={<CheckCircle size={12} />} onClick={() => handleAction(u.id, 'clear')}>
+                  Clear Flag (Legit)
+                </Button>
+                <Button size="xs" variant="danger" icon={<XCircle size={12} />} onClick={() => handleAction(u.id, 'reject')}>
+                  Reject
+                </Button>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Main Admin Page ──────────────────────────────────────────────────────────
 export default function AdminPage() {
   const { profile } = useAuth();
   const [activeSection, setActiveSection] = useState('dashboard');
   const [pendingVerif,  setPendingVerif]  = useState(0);
   const [openTickets,   setOpenTickets]   = useState(0);
+  const [suspiciousCount, setSuspiciousCount] = useState(0);
 
   useEffect(() => {
     supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending')
       .then(({ count }) => setPendingVerif(count ?? 0));
     supabase.from('support_tickets').select('id', { count: 'exact', head: true }).eq('status', 'open')
       .then(({ count }) => setOpenTickets(count ?? 0));
+    supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('ai_check_status', 'suspicious')
+      .then(({ count }) => setSuspiciousCount(count ?? 0));
   }, []);
 
   const NAV_ITEMS = [
     { id: 'dashboard',    label: 'Dashboard',    icon: <LayoutDashboard size={18} /> },
-    { id: 'verification', label: 'Verification', icon: <Shield size={18} />,      badge: pendingVerif },
+    { id: 'verification', label: 'Verification', icon: <Shield size={18} />,      badge: pendingVerif    },
+    { id: 'suspicious',   label: 'AI Flagged',   icon: <Bot size={18} />,          badge: suspiciousCount },
     { id: 'users',        label: 'Users',        icon: <Users size={18} /> },
     { id: 'rides',        label: 'Rides',        icon: <Car size={18} /> },
     { id: 'reports',      label: 'Reports',      icon: <AlertTriangle size={18} /> },
-    { id: 'support',      label: 'Support',      icon: <HelpCircle size={18} />,   badge: openTickets  },
+    { id: 'support',      label: 'Support',      icon: <HelpCircle size={18} />,   badge: openTickets     },
   ];
 
   const panels = {
     dashboard:    <DashboardPanel />,
     verification: <VerificationPanel />,
+    suspicious:   <SuspiciousPanel />,
     users:        <UsersPanel />,
     rides:        <RidesPanel />,
     reports:      <ReportsPanel />,

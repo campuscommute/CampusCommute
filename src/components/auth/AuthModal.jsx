@@ -206,12 +206,20 @@ function SignUpFlow({ onSwitch, onSuccess, onClose, forceGender }) {
                     <button key={g} type="button" onClick={() => set('gender')(g)}
                       className={`flex-1 py-2.5 rounded-2xl text-sm font-semibold border-2 capitalize transition-all
                         ${form.gender === g
-                          ? 'bg-brand-50 border-brand-400 text-brand-700'
+                          ? g === 'female'
+                            ? 'bg-pink-50 border-pink-400 text-pink-700'
+                            : 'bg-brand-50 border-brand-400 text-brand-700'
                           : 'bg-surface-50 border-surface-100 text-surface-500 hover:border-brand-200'}`}
                     >{g}</button>
                   ))}
                 </div>
                 {fieldErrors.gender && <p className="text-xs text-red-500 mt-1 pl-1">{fieldErrors.gender}</p>}
+                {form.gender === 'female' && (
+                  <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                    className="text-xs text-pink-600 mt-1.5 pl-1 font-medium">
+                    As a female student, you can access and post women-only rides.
+                  </motion.p>
+                )}
               </div>
             )}
 
