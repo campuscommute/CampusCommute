@@ -1,15 +1,14 @@
 /**
  * AI Image Verification Service
  *
- * Calls the Supabase Edge Function 'check-selfie' which proxies to Sightengine.
- * API keys are stored as Supabase secrets — never exposed to the browser.
+ * Calls /api/check-selfie — a Vercel serverless function that proxies to Sightengine.
+ * API keys are stored as Vercel environment variables (Secret type, no VITE_ prefix).
+ * Keys never reach the browser bundle.
  *
- * To deploy the edge function:
- *   supabase functions deploy check-selfie
- *
- * To set the secrets (run once):
- *   supabase secrets set SIGHTENGINE_API_USER=1930360367
- *   supabase secrets set SIGHTENGINE_API_SECRET=sqBmC9Yxwb9UN9QBYRkJFvotezhR3eYa
+ * Add to Vercel → Settings → Environment Variables:
+ *   Key:   SIGHTENGINE_API_USER      Value: 1930360367         Type: Secret
+ *   Key:   SIGHTENGINE_API_SECRET    Value: sqBmC9Yxwb9UN9...  Type: Secret
+ *   Environments: Production, Preview, Development (all three)
  */
 
 import { supabase } from '../lib/supabase';
@@ -20,34 +19,26 @@ export async function checkSelfieWithAI(file) {
   }
 
   try {
-    // Send image to the Edge Function — API keys stay server-side
+    // Build the same multipart form the Sightengine API expects
+    // but send it to our own /api/check-selfie endpoint which adds the keys
     const form = new FormData();
-    form.append('image', file, file.name);
+    form.append('media',      file, file.name);
+    form.append('models',     'properties,genai');
+    // api_user and api_secret are added SERVER-SIDE by the Vercel function
 
-    const { data: { session } } = await supabase.auth.getSession();
-    const token = session?.access_token ?? '';
-
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-    const anonKey     = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-    const res = await fetch(`${supabaseUrl}/functions/v1/check-selfie`, {
-      method:  'POST',
-      headers: {
-        'Authorization': `Bearer ${token || anonKey}`,
-        'apikey':        anonKey,
-      },
-      body: form,
+    const res = await fetch('/api/check-selfie', {
+      method: 'POST',
+      body:   form,
+      // No Authorization header needed — it's our own API route
     });
 
     if (!res.ok) {
-      const txt = await res.text();
-      console.warn('[AI] Edge function error:', res.status, txt);
+      console.warn('[AI] /api/check-selfie returned', res.status);
       return skipped(`AI service unavailable (${res.status}). Verification will proceed manually.`);
     }
 
     const result = await res.json();
 
-    // Edge function already returns the parsed result
     return {
       status:         result.status         ?? 'skipped',
       faceDetected:   result.faceDetected   ?? null,
