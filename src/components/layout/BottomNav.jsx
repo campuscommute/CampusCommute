@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Car, Home, MessageCircle, MapPin, User, BookOpen } from 'lucide-react';
+import { Car, Home, MessageCircle, MapPin, User, BookOpen, LayoutDashboard } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -17,9 +17,9 @@ const NAV_ITEMS = [
 // Pages where BottomNav should be hidden
 const HIDDEN_PATHS = ['/live-ride'];
 
-export default function BottomNav() {
+export default function BottomNav({ onOpenAdmin }) {
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [unread,     setUnread]     = useState(0);
   const [newMsgPop,  setNewMsgPop]  = useState(false);
   const prevUnreadRef = useState(0);
@@ -115,6 +115,19 @@ export default function BottomNav() {
               </Link>
             );
           })}
+
+          {/* Admin button — only visible for admin users */}
+          {isAdmin && onOpenAdmin && (
+            <button
+              onClick={onOpenAdmin}
+              className="flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[52px] py-2 px-0.5 rounded-xl transition-colors active:bg-brand-50"
+            >
+              <div className="w-7 h-7 flex items-center justify-center">
+                <LayoutDashboard size={20} className="text-brand-600" strokeWidth={2} />
+              </div>
+              <span className="text-[10px] font-semibold leading-none text-brand-600">Admin</span>
+            </button>
+          )}
         </nav>
       </div>
     </>

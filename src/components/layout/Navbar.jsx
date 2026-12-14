@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, LogOut, Menu, MessageCircle, X } from 'lucide-react';
+import { Bell, LayoutDashboard, LogOut, Menu, MessageCircle, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -17,14 +17,14 @@ const navLinks = [
   { label: 'How It Works', href: '/how-it-works' },
 ];
 
-export default function Navbar() {
+export default function Navbar({ onOpenAdmin }) {
   const [scrolled, setScrolled]   = useState(false);
   const [menuOpen, setMenuOpen]   = useState(false);
   const [authOpen, setAuthOpen]   = useState(false);
   const [authTab, setAuthTab]     = useState('login');
   const location  = useLocation();
   const navigate  = useNavigate();
-  const { isAuthenticated, profile, user, signOut, loading } = useAuth();
+  const { isAuthenticated, profile, user, signOut, loading, isAdmin } = useAuth();
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
@@ -117,6 +117,19 @@ export default function Navbar() {
                     </span>
                   )}
                 </Link>
+
+                {/* Admin panel button — only for admin */}
+                {isAdmin && onOpenAdmin && (
+                  <motion.button
+                    onClick={onOpenAdmin}
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.97 }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 transition-colors"
+                  >
+                    <LayoutDashboard size={15} />
+                    Admin
+                  </motion.button>
+                )}
 
                 <motion.button
                   onClick={() => navigate('/dashboard')}
@@ -255,6 +268,15 @@ export default function Navbar() {
               </nav>
 
               <div className="flex flex-col gap-2 pt-3 border-t border-surface-100">
+                {isAdmin && onOpenAdmin && (
+                  <button
+                    onClick={() => { onOpenAdmin(); setMenuOpen(false); }}
+                    className="w-full flex items-center justify-center gap-2 py-3 bg-brand-600 text-white font-bold rounded-2xl hover:bg-brand-700 transition-colors"
+                  >
+                    <LayoutDashboard size={16} />
+                    Admin Panel
+                  </button>
+                )}
                 {isAuthenticated ? (
                   <Button
                     variant="secondary"

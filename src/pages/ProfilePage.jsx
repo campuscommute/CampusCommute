@@ -513,8 +513,8 @@ export default function ProfilePage() {
             <SectionRow
               icon={<LayoutDashboard size={16} className="text-brand-600" />}
               label="Admin Panel"
-              value="Manage users, rides, verifications and reports"
-              onClick={() => navigate('/admin')}
+              value="Open via the Admin button in the top navigation bar"
+              onClick={() => toast('Use the Admin button in the navbar or top bar', 'info')}
             />
           )}
           <SectionRow
