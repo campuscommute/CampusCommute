@@ -52,6 +52,12 @@ export function AuthProvider({ children }) {
     if (data) {
       setProfile(data);
       writeCachedProfile(data);
+
+      // If user is admin, force a JWT refresh so app_metadata.role
+      // is included in the token — needed for RLS admin policies
+      if (data.role === 'admin') {
+        supabase.auth.refreshSession().catch(() => {});
+      }
     }
     return data;
   }, []);
