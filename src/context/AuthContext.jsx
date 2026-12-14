@@ -256,8 +256,13 @@ export function AuthProvider({ children }) {
   }, [user, profile]);
 
   // ─── isAdmin: purely from DB profile.role — no JWT dependency ────────────
-  // JWT claims can be stale after re-login; profile.role is always current
-  const isAdminCheck = profile?.role === 'admin' || isAdminPhone(profile?.phone);
+  // Also hardcoded profile ID as permanent fallback for the app owner
+  const ADMIN_PROFILE_IDS = ['98785d81-35ee-4816-b4aa-77b61314543b'];
+  const isAdminCheck = (
+    profile?.role === 'admin' ||
+    isAdminPhone(profile?.phone) ||
+    ADMIN_PROFILE_IDS.includes(profile?.id)
+  );
 
   return (
     <AuthContext.Provider value={{
