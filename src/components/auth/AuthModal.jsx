@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { supabase } from '../../lib/supabase';
 import Button from '../ui/Button';
 import PinPad from './PinPad';
 
@@ -338,13 +339,32 @@ function SignInFlow({ onSwitch, onSuccess, onClose }) {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState('');
 
-  const handlePhoneContinue = () => {
+  const handlePhoneContinue = async () => {
     setError('');
-    if (phone.replace(/\D/g,'').length !== 10) {
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length !== 10) {
       setError('Enter a valid 10-digit mobile number.');
       return;
     }
-    setStep('pin');
+    setLoading(true);
+    try {
+      // Check if account exists before asking for PIN
+      const { data: existing } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('phone', cleanPhone)
+        .maybeSingle();
+      if (!existing) {
+        setError('No account found with this number. Please sign up first.');
+        return;
+      }
+      setStep('pin');
+    } catch {
+      // If query fails just proceed to PIN — will be caught there
+      setStep('pin');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handlePinEntry = async (val) => {
@@ -396,7 +416,7 @@ function SignInFlow({ onSwitch, onSuccess, onClose }) {
                 />
               </div>
             </div>
-            <Button fullWidth size="lg" onClick={handlePhoneContinue}>
+            <Button fullWidth size="lg" onClick={handlePhoneContinue} loading={loading}>
               Continue
             </Button>
           </div>

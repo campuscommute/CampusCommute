@@ -368,6 +368,24 @@ function UsersPanel() {
   useEffect(() => { load(); }, []);
   useEffect(() => { if (tab === 'banned') loadBanned(); }, [tab]);
 
+  const handleDeleteOnly = async (user) => {
+    if (!window.confirm(`Delete "${user.name}"'s account?\n\nThis removes their profile permanently but does NOT ban their number. They can sign up again.`)) return;
+    setBanning(true);
+    try {
+      const { data, error } = await supabase.rpc('admin_delete_user_only', {
+        p_profile_id: user.id,
+      });
+      if (error) throw error;
+      toast(`${user.name}'s account deleted`, 'success');
+      setUsers(prev => prev.filter(u => u.id !== user.id));
+      setActionUser(null);
+    } catch (err) {
+      toast(err.message || 'Delete failed', 'error');
+    } finally {
+      setBanning(false);
+    }
+  };
+
   const handleDeleteAndBan = async (user) => {
     if (!window.confirm(`Delete account of "${user.name}" and permanently ban their number ${user.phone}?\n\nThis cannot be undone.`)) return;
     setBanning(true);
@@ -540,7 +558,7 @@ function UsersPanel() {
         </div>
       )}
 
-      {/* ── Confirm Delete & Ban dialog ── */}
+      {/* ── Confirm dialog — separate Delete and Ban options ── */}
       <AnimatePresence>
         {actionUser && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -554,20 +572,39 @@ function UsersPanel() {
               <div className="w-14 h-14 rounded-2xl bg-red-50 flex items-center justify-center mx-auto mb-4">
                 <X size={28} className="text-red-500" />
               </div>
-              <h3 className="text-xl font-black text-surface-950 text-center mb-1">Delete & Ban User</h3>
-              <p className="text-surface-500 text-sm text-center mb-5">
-                This will permanently delete <strong>{actionUser.name}</strong>'s account and ban their number{' '}
-                <strong className="font-mono text-red-600">{actionUser.phone}</strong> from ever registering again.
-              </p>
-              <div className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-5 text-xs text-red-600 font-medium text-center">
-                This action cannot be undone.
+              <h3 className="text-xl font-black text-surface-950 text-center mb-1">Manage User</h3>
+              <div className="text-center mb-4">
+                <p className="font-bold text-surface-900">{actionUser.name}</p>
+                <p className="text-xs font-mono text-surface-500">{actionUser.phone}</p>
               </div>
-              <div className="flex gap-3">
-                <Button variant="secondary" className="flex-1" onClick={() => setActionUser(null)}>Cancel</Button>
-                <Button variant="danger" className="flex-1" loading={banning} onClick={() => handleDeleteAndBan(actionUser)}>
-                  Delete & Ban
+
+              {/* Option 1: Delete only */}
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 mb-3">
+                <p className="text-xs font-bold text-amber-700 mb-1">Delete Account Only</p>
+                <p className="text-xs text-amber-600 mb-2">
+                  Removes profile, rides and bookings. The phone number is <strong>not banned</strong> — they can sign up again.
+                </p>
+                <Button variant="secondary" fullWidth size="sm" loading={banning}
+                  onClick={() => handleDeleteOnly(actionUser)}>
+                  Delete Account
                 </Button>
               </div>
+
+              {/* Option 2: Delete + Ban */}
+              <div className="bg-red-50 border border-red-200 rounded-2xl p-3.5 mb-4">
+                <p className="text-xs font-bold text-red-700 mb-1">Delete & Ban Number</p>
+                <p className="text-xs text-red-600 mb-2">
+                  Deletes profile AND permanently bans their phone number. They <strong>cannot</strong> register again.
+                </p>
+                <Button variant="danger" fullWidth size="sm" loading={banning}
+                  onClick={() => handleDeleteAndBan(actionUser)}>
+                  Delete & Ban Permanently
+                </Button>
+              </div>
+
+              <Button variant="secondary" fullWidth onClick={() => setActionUser(null)}>
+                Cancel
+              </Button>
             </motion.div>
           </motion.div>
         )}

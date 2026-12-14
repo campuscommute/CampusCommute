@@ -128,9 +128,18 @@ export function AuthProvider({ children }) {
       .from('profiles').select('id').eq('phone', cleanPhone).maybeSingle();
     if (byPhone) throw new Error('This mobile number is already registered. Try logging in.');
 
-    // Check if phone is banned
-    const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
-    if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
+    // Block sign-up on protected admin numbers
+    if (isAdminPhone(cleanPhone)) {
+      throw new Error('This number cannot be used to create a new account. Please log in.');
+    }
+
+    // Check if phone is banned (gracefully skip if function doesn't exist)
+    try {
+      const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
+      if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
+    } catch (banErr) {
+      if (banErr.message?.includes('banned')) throw banErr;
+    }
 
     const { data: byEmail } = await supabase
       .from('profiles').select('id').eq('email', email.trim().toLowerCase()).maybeSingle();
@@ -180,9 +189,15 @@ export function AuthProvider({ children }) {
 
     const prof = profiles.find(p => p.role === 'admin') ?? profiles[0];
 
-    // Check if this phone is banned
-    const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
-    if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
+    // Check if this phone is banned (gracefully skip if banned_numbers table doesn't exist)
+    try {
+      const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
+      if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
+    } catch (banErr) {
+      // Only re-throw if it's the actual banned error, not a missing-table error
+      if (banErr.message?.includes('banned')) throw banErr;
+      // Otherwise silently continue — banned_numbers table not set up yet
+    }
 
     if (prof.pin_hash && !verifyPin(pin, cleanPhone, prof.pin_hash)) {
       throw new Error('Incorrect PIN. Please try again.');
