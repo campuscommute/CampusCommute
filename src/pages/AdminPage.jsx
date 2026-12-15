@@ -787,7 +787,15 @@ function SupportPanel() {
       setTickets(data);
       const s = await getSupportStats();
       setStats(s);
-    } catch (err) { toast(err.message || 'Failed to load tickets', 'error'); }
+    } catch (err) {
+      // If support_tickets table doesn't exist yet, show helpful message
+      if (err.message?.includes('support_tickets') || err.message?.includes('schema cache')) {
+        toast('Support tickets table not set up. Run admin_verification_rpc.sql in Supabase SQL Editor.', 'info', 8000);
+        setTickets([]);
+      } else {
+        toast(err.message || 'Failed to load tickets', 'error');
+      }
+    }
     finally { setLoading(false); }
   };
 
@@ -1138,7 +1146,8 @@ export default function AdminPage() {
     supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending')
       .then(({ count }) => setPendingVerif(count ?? 0));
     supabase.from('support_tickets').select('id', { count: 'exact', head: true }).eq('status', 'open')
-      .then(({ count }) => setOpenTickets(count ?? 0));
+      .then(({ count }) => setOpenTickets(count ?? 0))
+      .catch(() => setOpenTickets(0)); // table may not exist yet
     // ai_check_status column only exists after running supabase/migrations/ai_verification.sql
     supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('ai_check_status', 'suspicious')
       .then(({ count }) => setSuspiciousCount(count ?? 0))

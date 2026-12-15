@@ -43,18 +43,19 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
   const { data: { session } } = await supabase.auth.getSession();
   const authUid = session?.user?.id ?? userId;
 
+  if (!userId && !authUid) {
+    throw new Error('Not signed in. Please sign in and try again.');
+  }
+
   const upload = async (file, folder) => {
     const ext  = file.name.split('.').pop();
-    const path = `${folder}/${authUid}-${Date.now()}.${ext}`;
+    const path = `${folder}/${authUid || userId}-${Date.now()}.${ext}`;
     const { error } = await supabase.storage
       .from('campus-commute')
       .upload(path, file, { upsert: true });
     if (error) {
-      // Bucket not found — throw a helpful message
       if (error.message?.includes('Bucket not found') || error.statusCode === '404') {
-        throw new Error(
-          'Storage bucket not set up. Please run supabase/migrations/create_storage_bucket.sql in Supabase SQL Editor first.'
-        );
+        throw new Error('Storage not set up. Run create_storage_bucket.sql in Supabase SQL Editor.');
       }
       throw error;
     }
@@ -62,7 +63,7 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
   };
 
   const collegeIdUrl = collegeIdFile ? await upload(collegeIdFile, 'college-ids') : null;
-  const selfieUrl    = selfieFile    ? await upload(selfieFile,    'selfies')     : null;
+  const selfieUrl    = selfieFile    ? await upload(selfieFile, 'selfies')         : null;
 
   const updates = {
     college,
@@ -72,55 +73,46 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
     ...(selfieUrl    && { selfie_url:     selfieUrl    }),
   };
 
-  // Try update by profile id first
-  let { data, error } = await supabase
-    .from('profiles')
-    .update(updates)
-    .eq('id', userId)
-    .select()
-    .maybeSingle();
+  // Try all three matching strategies
+  const strategies = [
+    () => supabase.from('profiles').update(updates).eq('id', userId).select().maybeSingle(),
+    () => supabase.from('profiles').update(updates).eq('auth_id', authUid).select().maybeSingle(),
+    () => supabase.from('profiles').update(updates).eq('id', authUid).select().maybeSingle(),
+  ];
 
-  if (!data) {
-    // Fall back to auth_id match (new device login)
-    const res = await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('auth_id', authUid)
-      .select()
-      .maybeSingle();
-    if (res.error) throw res.error;
-    data = res.data;
+  for (const strategy of strategies) {
+    try {
+      const { data, error } = await strategy();
+      if (!error && data) return data;
+    } catch { /* try next */ }
   }
 
-  if (error) throw error;
-  if (!data) throw new Error('Could not update profile. Please try again.');
-  return data;
+  throw new Error('Could not update profile. Please sign out, sign back in, and try again.');
 }
 
 // ─── Admin: approve / reject verification ────────────────────────────────────
 export async function reviewVerification(userId, action) {
-  const updates = {
-    verification_status: action === 'approve' ? 'approved' : 'rejected',
-    is_verified:         action === 'approve',
-    ...(action === 'approve' && { verified_at: new Date().toISOString() }),
-  };
+  // Use RPC to bypass RLS — the function runs with SECURITY DEFINER
+  const { data, error } = await supabase.rpc('admin_review_verification', {
+    p_profile_id: userId,
+    p_action:     action,
+  });
 
-  // Use maybeSingle() instead of single() — single() throws if 0 rows returned
-  // which happens when the admin RLS policy blocks the update
-  const { data, error } = await supabase
-    .from('profiles')
-    .update(updates)
-    .eq('id', userId)
-    .select()
-    .maybeSingle();
-
-  if (error) throw error;
-  // If data is null, the RLS policy blocked the update — session needs refresh
-  if (!data) {
-    throw new Error(
-      `Update blocked — your admin session may need refreshing. ` +
-      `Sign out and sign back in, then try again.`
-    );
+  if (error) {
+    // If RPC doesn't exist yet, fall back to direct update
+    if (error.message?.includes('function') || error.code === '42883') {
+      const updates = {
+        verification_status: action === 'approve' ? 'approved' : 'rejected',
+        is_verified:         action === 'approve',
+        ...(action === 'approve' && { verified_at: new Date().toISOString() }),
+      };
+      const { data: d, error: e } = await supabase
+        .from('profiles').update(updates).eq('id', userId).select().maybeSingle();
+      if (e) throw new Error(`Update blocked — your admin session may need refreshing. Sign out and sign back in, then try again.`);
+      if (!d) throw new Error('Update blocked — run fix_admin_rls_v2.sql in Supabase SQL Editor first.');
+      return d;
+    }
+    throw error;
   }
   return data;
 }
