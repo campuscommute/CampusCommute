@@ -25,18 +25,20 @@ function OTPDigit({ digit, index }) {
 export default function BookingModal({ ride, open, onClose }) {
   const navigate = useNavigate();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [otp, setOtp] = useState('');
 
   const handleConfirm = async () => {
     if (!user) { toast('Please sign in to book a ride', 'error'); return; }
+    const passengerId = profile?.id ?? user?.id;
+    if (!passengerId) { toast('Profile not loaded. Please try again.', 'error'); return; }
     setLoading(true);
     try {
       const result = await requestBooking({
         rideId:      ride.id,
-        passengerId: user.id,
+        passengerId,
         seatsBooked: 1,
       });
       setOtp(result.otp ?? '');
