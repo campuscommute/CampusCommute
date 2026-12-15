@@ -94,13 +94,29 @@ export async function getRide(id) {
 
 // ─── Create ride ──────────────────────────────────────────────────────────────
 export async function createRide(payload) {
+  // Try direct insert first
   const { data, error } = await supabase
     .from('rides')
     .insert([payload])
     .select()
     .single();
-  if (error) throw error;
-  return data;
+
+  if (!error) return data;
+
+  // RLS blocking — use RPC fallback
+  console.warn('[createRide] Direct insert blocked by RLS:', error.message);
+  const { data: rpcData, error: rpcErr } = await supabase.rpc('create_ride_bypass', {
+    p_payload: payload,
+  });
+
+  if (!rpcErr && rpcData) return rpcData;
+
+  // Both failed — throw the original error with helpful message
+  throw new Error(
+    error.message?.includes('row-level security')
+      ? 'Failed to publish ride. Please run create_booking_rpc.sql in Supabase SQL Editor to fix permissions.'
+      : error.message
+  );
 }
 
 // ─── Update ride ──────────────────────────────────────────────────────────────

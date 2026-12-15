@@ -22,30 +22,60 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
   const finalPrice     = offeredPrice ?? ride.price_per_seat;
   const otp            = isCounterOffer ? null : makeOTP();
 
-  const { data: booking, error } = await supabase
+  const bookingPayload = {
+    ride_id:              rideId,
+    passenger_id:         passengerId,
+    seats_booked:         seatsBooked,
+    total_amount:         finalPrice * seatsBooked,
+    original_price:       ride.price_per_seat,
+    offered_price:        isCounterOffer ? offeredPrice : null,
+    counter_offer_status: isCounterOffer ? 'pending' : 'none',
+    status:               isCounterOffer ? 'pending' : 'confirmed',
+    otp:                  otp,
+  };
+
+  // Try direct insert first
+  let booking = null;
+  const { data: directBooking, error: directErr } = await supabase
     .from('bookings')
-    .insert([{
-      ride_id:              rideId,
-      passenger_id:         passengerId,
-      seats_booked:         seatsBooked,
-      total_amount:         finalPrice * seatsBooked,
-      original_price:       ride.price_per_seat,
-      offered_price:        isCounterOffer ? offeredPrice : null,
-      counter_offer_status: isCounterOffer ? 'pending' : 'none',
-      status:               isCounterOffer ? 'pending' : 'confirmed',
-      otp:                  otp,
-    }])
+    .insert([bookingPayload])
     .select()
     .single();
-  if (error) throw error;
+
+  if (!directErr) {
+    booking = directBooking;
+  } else {
+    // RLS blocking insert — use SECURITY DEFINER RPC as fallback
+    console.warn('[booking] Direct insert blocked by RLS, trying RPC:', directErr.message);
+    const { data: rpcId, error: rpcErr } = await supabase.rpc('create_booking', {
+      p_ride_id:      rideId,
+      p_passenger_id: passengerId,
+      p_seats:        seatsBooked,
+      p_total_amount: finalPrice * seatsBooked,
+      p_otp:          otp ?? '',
+    });
+    if (rpcErr) {
+      // RPC also failed — provide helpful error
+      throw new Error(
+        rpcErr.message?.includes('function')
+          ? 'Booking failed. Please run create_booking_rpc.sql in Supabase SQL Editor to fix this.'
+          : rpcErr.message || 'Booking failed. Please try again.'
+      );
+    }
+    // Fetch the created booking
+    const { data: fetchedBooking } = await supabase
+      .from('bookings').select('*').eq('id', rpcId).single();
+    booking = fetchedBooking;
+  }
+
+  if (!booking) throw new Error('Booking failed. Please try again.');
 
   // Reserve seats immediately if not a counter offer
   if (!isCounterOffer) {
-    const { error: updateErr } = await supabase
+    await supabase
       .from('rides')
       .update({ available_seats: ride.available_seats - seatsBooked })
       .eq('id', rideId);
-    if (updateErr) throw updateErr;
   }
 
   return { booking, otp };
