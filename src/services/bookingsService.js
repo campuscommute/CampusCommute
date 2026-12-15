@@ -18,23 +18,6 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
   if (ride.driver_id === passengerId)
     throw new Error('You cannot book your own ride.');
 
-  // Check if already booked
-  const { data: existing } = await supabase
-    .from('bookings')
-    .select('id, status, otp')
-    .eq('ride_id', rideId)
-    .eq('passenger_id', passengerId)
-    .maybeSingle();
-
-  if (existing) {
-    // Already booked — return the existing booking so user sees their OTP
-    if (existing.status === 'cancelled') {
-      // Allow re-booking if previously cancelled
-    } else {
-      throw new Error('You have already booked this ride. Check My Rides for your OTP.');
-    }
-  }
-
   const isCounterOffer = offeredPrice && offeredPrice !== ride.price_per_seat;
   const finalPrice     = offeredPrice ?? ride.price_per_seat;
   const otp            = isCounterOffer ? null : makeOTP();
@@ -62,17 +45,8 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
   if (!directErr) {
     booking = directBooking;
   } else if (directErr.message?.includes('duplicate key') || directErr.code === '23505') {
-    // Race condition — another booking was just made, fetch it
-    const { data: raceBooking } = await supabase
-      .from('bookings')
-      .select('*')
-      .eq('ride_id', rideId)
-      .eq('passenger_id', passengerId)
-      .maybeSingle();
-    if (raceBooking && raceBooking.status !== 'cancelled') {
-      throw new Error('You have already booked this ride. Check My Rides for your OTP.');
-    }
-    throw new Error('Booking failed due to a conflict. Please try again.');
+    // Already booked — give clear message
+    throw new Error('You have already booked this ride. Check My Rides for your OTP.');
   } else {
     // RLS blocking — use SECURITY DEFINER RPC as fallback
     console.warn('[booking] Direct insert blocked by RLS, trying RPC:', directErr.message);
