@@ -18,6 +18,23 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
   if (ride.driver_id === passengerId)
     throw new Error('You cannot book your own ride.');
 
+  // Check if already booked
+  const { data: existing } = await supabase
+    .from('bookings')
+    .select('id, status, otp')
+    .eq('ride_id', rideId)
+    .eq('passenger_id', passengerId)
+    .maybeSingle();
+
+  if (existing) {
+    // Already booked — return the existing booking so user sees their OTP
+    if (existing.status === 'cancelled') {
+      // Allow re-booking if previously cancelled
+    } else {
+      throw new Error('You have already booked this ride. Check My Rides for your OTP.');
+    }
+  }
+
   const isCounterOffer = offeredPrice && offeredPrice !== ride.price_per_seat;
   const finalPrice     = offeredPrice ?? ride.price_per_seat;
   const otp            = isCounterOffer ? null : makeOTP();
@@ -44,8 +61,20 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
 
   if (!directErr) {
     booking = directBooking;
+  } else if (directErr.message?.includes('duplicate key') || directErr.code === '23505') {
+    // Race condition — another booking was just made, fetch it
+    const { data: raceBooking } = await supabase
+      .from('bookings')
+      .select('*')
+      .eq('ride_id', rideId)
+      .eq('passenger_id', passengerId)
+      .maybeSingle();
+    if (raceBooking && raceBooking.status !== 'cancelled') {
+      throw new Error('You have already booked this ride. Check My Rides for your OTP.');
+    }
+    throw new Error('Booking failed due to a conflict. Please try again.');
   } else {
-    // RLS blocking insert — use SECURITY DEFINER RPC as fallback
+    // RLS blocking — use SECURITY DEFINER RPC as fallback
     console.warn('[booking] Direct insert blocked by RLS, trying RPC:', directErr.message);
     const { data: rpcId, error: rpcErr } = await supabase.rpc('create_booking', {
       p_ride_id:      rideId,
@@ -55,14 +84,12 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
       p_otp:          otp ?? '',
     });
     if (rpcErr) {
-      // RPC also failed — provide helpful error
       throw new Error(
         rpcErr.message?.includes('function')
-          ? 'Booking failed. Please run create_booking_rpc.sql in Supabase SQL Editor to fix this.'
+          ? 'Booking failed. Please run create_booking_rpc.sql in Supabase SQL Editor.'
           : rpcErr.message || 'Booking failed. Please try again.'
       );
     }
-    // Fetch the created booking
     const { data: fetchedBooking } = await supabase
       .from('bookings').select('*').eq('id', rpcId).single();
     booking = fetchedBooking;
@@ -70,7 +97,7 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
 
   if (!booking) throw new Error('Booking failed. Please try again.');
 
-  // Reserve seats immediately if not a counter offer
+  // Reserve seats
   if (!isCounterOffer) {
     await supabase
       .from('rides')
@@ -80,7 +107,6 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
 
   return { booking, otp };
 }
-
 // ─── My bookings ──────────────────────────────────────────────────────────────
 export async function getMyBookings(passengerId, status) {
   let query = supabase

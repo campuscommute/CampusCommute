@@ -44,7 +44,14 @@ export default function BookingModal({ ride, open, onClose }) {
       setOtp(result.otp ?? '');
       setConfirmed(true);
     } catch (err) {
-      toast(err.message || 'Booking failed', 'error');
+      if (err.message?.includes('already booked')) {
+        // Already have a booking — close modal and go to My Rides
+        toast('You already have a booking for this ride. Check My Rides for your OTP.', 'info', 5000);
+        handleClose();
+        navigate('/my-rides');
+      } else {
+        toast(err.message || 'Booking failed', 'error');
+      }
     } finally {
       setLoading(false);
     }
