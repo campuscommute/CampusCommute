@@ -251,18 +251,21 @@ export function AuthProvider({ children }) {
       return { session: existing, user: existing.user, profile: prof };
     }
 
-    // New session
+    // New session — sign out first to clear any ghost anon session
     await supabase.auth.signOut();
     const { data: anon, error: anonErr } = await supabase.auth.signInAnonymously();
     if (anonErr) throw new Error(anonErr.message);
 
-    // Async auth_id update — does NOT block login
-    supabase.from('profiles').update({
+    // IMPORTANT: immediately link the new session to the existing profile
+    // This prevents the new anon UID from creating a ghost profile row
+    const { error: linkErr } = await supabase.from('profiles').update({
       auth_id:  anon.user.id,
       ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, clean) }),
-    }).eq('id', prof.id).then(() => {
+    }).eq('id', prof.id);
+
+    if (!linkErr) {
       applyProfile({ ...prof, auth_id: anon.user.id });
-    }).catch(() => {});
+    }
 
     return { ...anon, profile: prof };
   }, [applyProfile]);
