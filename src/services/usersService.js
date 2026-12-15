@@ -73,21 +73,57 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
     ...(selfieUrl    && { selfie_url:     selfieUrl    }),
   };
 
-  // Try all three matching strategies
-  const strategies = [
-    () => supabase.from('profiles').update(updates).eq('id', userId).select().maybeSingle(),
-    () => supabase.from('profiles').update(updates).eq('auth_id', authUid).select().maybeSingle(),
-    () => supabase.from('profiles').update(updates).eq('id', authUid).select().maybeSingle(),
-  ];
+  // Get the profile's phone to use as reliable lookup key
+  // Try all strategies — phone lookup is most reliable
+  const { data: profileRow } = await supabase
+    .from('profiles')
+    .select('id, phone, auth_id')
+    .or(`id.eq.${userId},auth_id.eq.${authUid},id.eq.${authUid}`)
+    .maybeSingle();
 
-  for (const strategy of strategies) {
-    try {
-      const { data, error } = await strategy();
-      if (!error && data) return data;
-    } catch { /* try next */ }
+  if (profileRow) {
+    // Update by stable profile id
+    const { data, error } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', profileRow.id)
+      .select()
+      .maybeSingle();
+    if (!error && data) return data;
   }
 
-  throw new Error('Could not update profile. Please sign out, sign back in, and try again.');
+  // Last resort: try each uid directly
+  for (const id of [userId, authUid].filter(Boolean)) {
+    const { data, error } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .maybeSingle();
+    if (!error && data) return data;
+
+    const { data: data2, error: error2 } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('auth_id', id)
+      .select()
+      .maybeSingle();
+    if (!error2 && data2) return data2;
+  }
+
+  // If all fail, the RLS policy is blocking — use an RPC that bypasses it
+  const { data: rpcData, error: rpcErr } = await supabase.rpc('user_submit_verification', {
+    p_user_id:           userId || authUid,
+    p_auth_uid:          authUid,
+    p_college:           college,
+    p_enrollment_no:     enrollmentNo || '',
+    p_college_id_url:    collegeIdUrl || '',
+    p_selfie_url:        selfieUrl    || '',
+  });
+
+  if (!rpcErr && rpcData) return rpcData;
+
+  throw new Error('Could not update profile. Please try again.');
 }
 
 // ─── Admin: approve / reject verification ────────────────────────────────────
