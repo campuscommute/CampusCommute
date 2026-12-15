@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle, Camera, CheckCircle, Clock,
-  GraduationCap, Loader, Shield, Upload, X
+  GraduationCap, Loader, Lock, Shield, Upload, X
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import Button from '../components/ui/Button';
 import { useToast } from '../components/ui/Toast';
 import { submitVerification } from '../services/usersService';
@@ -26,18 +26,12 @@ function StepIndicator({ currentStep }) {
         return (
           <div key={step.label} className="flex items-start">
             <div className="flex flex-col items-center w-16 sm:w-20">
-              <motion.div
-                animate={{ scale: active ? 1.08 : 1 }}
-                transition={{ duration: 0.3 }}
+              <motion.div animate={{ scale: active ? 1.08 : 1 }} transition={{ duration: 0.3 }}
                 className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-sm transition-all duration-300
-                  ${done   ? 'bg-brand-600 text-white shadow-sm'
-                  : active ? 'bg-brand-600 text-white shadow-md ring-4 ring-brand-100'
-                  :          'bg-surface-100 text-surface-400'}`}
-              >
+                  ${done ? 'bg-brand-600 text-white shadow-sm' : active ? 'bg-brand-600 text-white shadow-md ring-4 ring-brand-100' : 'bg-surface-100 text-surface-400'}`}>
                 {done ? <CheckCircle size={18} /> : step.icon}
               </motion.div>
-              <span className={`text-[11px] font-semibold mt-1.5 text-center leading-tight
-                ${active ? 'text-brand-600' : done ? 'text-surface-600' : 'text-surface-300'}`}>
+              <span className={`text-[11px] font-semibold mt-1.5 text-center ${active ? 'text-brand-600' : done ? 'text-surface-600' : 'text-surface-300'}`}>
                 {step.label}
               </span>
             </div>
@@ -45,8 +39,7 @@ function StepIndicator({ currentStep }) {
               <div className="mt-5 mx-1 w-8 sm:w-12">
                 <motion.div className="h-0.5 w-full"
                   animate={{ backgroundColor: done ? '#4a51e8' : '#e4e8f2' }}
-                  transition={{ duration: 0.4 }}
-                />
+                  transition={{ duration: 0.4 }} />
               </div>
             )}
           </div>
@@ -56,64 +49,62 @@ function StepIndicator({ currentStep }) {
   );
 }
 
-// ─── Upload Zone ──────────────────────────────────────────────────────────────
-function UploadZone({ label, hint, icon, uploaded, onUpload, accept = 'image/*,.pdf' }) {
-  const inputRef = useRef(null);
+// ─── Camera / Upload zone ─────────────────────────────────────────────────────
+function ImageCapture({ label, hint, uploaded, preview, onCapture, onRemove, accept = 'image/*', cameraLabel = 'Take Photo' }) {
+  const fileRef   = useRef(null);
+  const cameraRef = useRef(null);
+
   return (
-    <motion.div
-      onClick={() => inputRef.current?.click()}
-      whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}
-      className={`relative border-2 border-dashed rounded-3xl p-8 text-center cursor-pointer
-        transition-all duration-300 group
-        ${uploaded
-          ? 'border-green-400 bg-green-50'
-          : 'border-surface-200 bg-surface-50 hover:border-brand-300 hover:bg-brand-50/30'}`}
-    >
-      <input ref={inputRef} type="file" accept={accept} className="hidden"
-        onChange={e => { const f = e.target.files?.[0]; if (f) onUpload(f); }} />
-      <AnimatePresence mode="wait">
-        {uploaded ? (
-          <motion.div key="done" initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-            className="flex flex-col items-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-green-100 flex items-center justify-center">
-              <CheckCircle size={28} className="text-green-500" />
-            </div>
-            <div>
-              <p className="font-bold text-green-700">{label} uploaded</p>
-              <p className="text-xs text-green-500 mt-1">Looking good!</p>
-            </div>
-          </motion.div>
-        ) : (
-          <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-            className="flex flex-col items-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-surface-100 group-hover:bg-brand-100 transition-colors
-                            flex items-center justify-center text-surface-400 group-hover:text-brand-500">
-              {icon}
-            </div>
-            <div>
-              <p className="font-semibold text-surface-700 group-hover:text-surface-900">{label}</p>
-              <p className="text-xs text-surface-400 mt-1">{hint}</p>
-            </div>
-            <span className="text-xs bg-white border border-surface-200 text-surface-500 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-sm">
-              <Upload size={12} /> Choose file
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+    <div className="space-y-3">
+      {preview ? (
+        <div className="relative rounded-3xl overflow-hidden border-2 border-green-400">
+          <img src={preview} alt="preview" className="w-full h-48 object-cover" />
+          <button onClick={onRemove}
+            className="absolute top-2 right-2 w-8 h-8 bg-white/90 rounded-full flex items-center justify-center shadow-md hover:bg-white transition-colors">
+            <X size={15} className="text-surface-700" />
+          </button>
+          <div className="absolute bottom-2 left-2 bg-green-500/90 text-white text-xs font-bold px-2.5 py-1 rounded-full flex items-center gap-1">
+            <CheckCircle size={11} /> Captured
+          </div>
+        </div>
+      ) : (
+        <div className="border-2 border-dashed border-surface-200 rounded-3xl bg-surface-50 p-6 text-center">
+          <Upload size={28} className="text-surface-300 mx-auto mb-2" />
+          <p className="text-sm font-semibold text-surface-600 mb-1">{label}</p>
+          <p className="text-xs text-surface-400">{hint}</p>
+        </div>
+      )}
+
+      {/* Two buttons: camera and upload */}
+      <div className="grid grid-cols-2 gap-2">
+        {/* Camera capture */}
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment"
+          className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onCapture(f); }} />
+        <button onClick={() => cameraRef.current?.click()}
+          className="flex items-center justify-center gap-2 py-2.5 rounded-2xl bg-brand-50 border border-brand-100 text-brand-700 text-sm font-semibold hover:bg-brand-100 transition-colors">
+          <Camera size={16} /> {cameraLabel}
+        </button>
+
+        {/* File upload */}
+        <input ref={fileRef} type="file" accept={accept}
+          className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onCapture(f); }} />
+        <button onClick={() => fileRef.current?.click()}
+          className="flex items-center justify-center gap-2 py-2.5 rounded-2xl bg-surface-50 border border-surface-200 text-surface-700 text-sm font-semibold hover:bg-surface-100 transition-colors">
+          <Upload size={16} /> Upload
+        </button>
+      </div>
+    </div>
   );
 }
 
-// ─── AI check result banner ───────────────────────────────────────────────────
+// ─── AI result banner ─────────────────────────────────────────────────────────
 function AIResultBanner({ result }) {
   if (!result || result.status === 'skipped') return null;
-
   const cfg = {
-    passed:     { bg: 'bg-green-50 border-green-200',  icon: <CheckCircle size={15} className="text-green-500 flex-shrink-0" />, text: 'text-green-700' },
-    suspicious: { bg: 'bg-amber-50 border-amber-200',  icon: <AlertTriangle size={15} className="text-amber-500 flex-shrink-0" />, text: 'text-amber-700' },
-    failed:     { bg: 'bg-red-50 border-red-200',      icon: <X size={15} className="text-red-500 flex-shrink-0" />, text: 'text-red-700' },
-  }[result.status] ?? { bg: 'bg-surface-50 border-surface-200', icon: null, text: 'text-surface-600' };
+    passed:     { bg: 'bg-green-50 border-green-200', text: 'text-green-700', icon: <CheckCircle size={15} className="text-green-500 flex-shrink-0" /> },
+    suspicious: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', icon: <AlertTriangle size={15} className="text-amber-500 flex-shrink-0" /> },
+    failed:     { bg: 'bg-red-50 border-red-200',     text: 'text-red-700',   icon: <X size={15} className="text-red-500 flex-shrink-0" /> },
+  }[result.status] ?? { bg: 'bg-surface-50 border-surface-200', text: 'text-surface-600', icon: null };
 
   return (
     <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
@@ -121,11 +112,16 @@ function AIResultBanner({ result }) {
       {cfg.icon}
       <div className="min-w-0">
         <p className={`text-xs font-bold ${cfg.text}`}>
-          {result.status === 'passed'     ? 'AI Verification Passed'  :
-           result.status === 'suspicious' ? 'Image Flagged for Review' :
-                                            'Verification Failed'}
+          {result.status === 'passed' ? 'AI Verification Passed' :
+           result.status === 'suspicious' ? 'Image Flagged for Review' : 'Verification Failed'}
         </p>
         <p className={`text-xs mt-0.5 ${cfg.text} opacity-80`}>{result.detail}</p>
+        {result.faceMatchScore != null && (
+          <p className={`text-xs mt-0.5 ${cfg.text} opacity-70`}>
+            Face match with ID: {Math.round(result.faceMatchScore * 100)}%
+            {result.faceMatchPassed ? ' — Match confirmed' : ' — Match failed'}
+          </p>
+        )}
       </div>
     </motion.div>
   );
@@ -133,34 +129,50 @@ function AIResultBanner({ result }) {
 
 // ─── Step 1: College ID ───────────────────────────────────────────────────────
 function StepCollegeID({ onNext }) {
-  const [idFile,  setIdFile]  = useState(null);
-  const [name,    setName]    = useState('');
-  const [college, setCollege] = useState('');
-  const [enroll,  setEnroll]  = useState('');
+  const [idFile,   setIdFile]   = useState(null);
+  const [preview,  setPreview]  = useState(null);
+  const [name,     setName]     = useState('');
+  const [college,  setCollege]  = useState('');
+  const [enroll,   setEnroll]   = useState('');
 
   const inputClass = `w-full px-4 py-3 rounded-2xl bg-surface-50 border border-surface-100
     text-surface-900 font-medium text-sm placeholder:text-surface-300
-    focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-300 transition-all duration-200`;
+    focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-300 transition-all`;
+
+  const handleCapture = (file) => {
+    setIdFile(file);
+    setPreview(URL.createObjectURL(file));
+  };
 
   return (
     <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }}>
-      <h2 className="text-2xl font-black text-surface-950 mb-1 text-center">Upload your College ID</h2>
-      <p className="text-surface-500 text-sm text-center mb-6">Your ID is only used for verification and kept private.</p>
+      <h2 className="text-2xl font-black text-surface-950 mb-1 text-center">Upload College ID</h2>
+      <p className="text-surface-500 text-sm text-center mb-6">
+        Take a live photo or upload your college ID card
+      </p>
 
-      <UploadZone label="College ID" hint="JPG, PNG or PDF · Max 5MB"
-        icon={<Upload size={24} />} uploaded={!!idFile} onUpload={setIdFile} />
+      <ImageCapture
+        label="College ID Card"
+        hint="Take a live photo of your physical ID card"
+        uploaded={!!idFile}
+        preview={preview}
+        onCapture={handleCapture}
+        onRemove={() => { setIdFile(null); setPreview(null); }}
+        accept="image/jpeg,image/png,image/webp"
+        cameraLabel="Scan ID"
+      />
 
       <div className="grid gap-4 mt-5">
         <div>
-          <label className="block text-xs font-semibold text-surface-500 mb-1.5 pl-1">Full Name</label>
-          <input className={inputClass} placeholder="As on college ID" value={name} onChange={e => setName(e.target.value)} />
+          <label className="block text-xs font-semibold text-surface-500 mb-1.5 pl-1">Full Name (as on ID)</label>
+          <input className={inputClass} placeholder="Your full name" value={name} onChange={e => setName(e.target.value)} />
         </div>
         <div>
           <label className="block text-xs font-semibold text-surface-500 mb-1.5 pl-1">College</label>
           <select className={`${inputClass} cursor-pointer`} value={college} onChange={e => setCollege(e.target.value)}>
             <option value="">Select college</option>
-            {['GNIOT', 'DTU', 'Jamia Millia Islamia', 'IIT Delhi', 'JNU', 'IGNOU', 'Amity University', 'Other'].map(c => (
+            {['GNIOT','DTU','Jamia Millia Islamia','IIT Delhi','JNU','IGNOU','Amity University','IP University','NSUT','Other'].map(c => (
               <option key={c}>{c}</option>
             ))}
           </select>
@@ -173,7 +185,7 @@ function StepCollegeID({ onNext }) {
 
       <Button fullWidth size="lg" className="mt-6"
         disabled={!idFile || !name || !college || !enroll}
-        onClick={() => onNext({ idFile, name, college, enroll })}>
+        onClick={() => onNext({ idFile, name, college, enroll, preview })}>
         Continue
       </Button>
     </motion.div>
@@ -181,105 +193,81 @@ function StepCollegeID({ onNext }) {
 }
 
 // ─── Step 2: Selfie + AI check ────────────────────────────────────────────────
-function StepSelfie({ onNext, loading }) {
+function StepSelfie({ onNext, loading, idImageUrl }) {
   const [selfieFile, setSelfieFile] = useState(null);
+  const [preview,    setPreview]    = useState(null);
   const [checking,   setChecking]   = useState(false);
   const [aiResult,   setAiResult]   = useState(null);
 
-  const handleFileSelect = async (file) => {
-    // Validate file type — must be image (not PDF, not video)
+  const handleCapture = async (file) => {
     if (!file.type.startsWith('image/')) {
-      setSelfieFile(null);
-      setAiResult({
-        status: 'failed',
-        faceDetected: false,
-        isRealFace: false,
-        isAIGenerated: false,
-        faceConfidence: 0,
-        detail: 'Please upload an image file (JPG or PNG), not a PDF or document.',
-      });
+      setAiResult({ status: 'failed', detail: 'Please use an image file (JPG or PNG).', faceDetected: false, isRealFace: false, isAIGenerated: false, faceConfidence: 0 });
       return;
     }
-
-    // Size check — max 10MB
     if (file.size > 10 * 1024 * 1024) {
-      setAiResult({
-        status: 'failed',
-        faceDetected: false,
-        isRealFace: false,
-        isAIGenerated: false,
-        faceConfidence: 0,
-        detail: 'Image is too large. Please use a photo under 10MB.',
-      });
+      setAiResult({ status: 'failed', detail: 'Image too large. Please use a photo under 10MB.', faceDetected: false, isRealFace: false, isAIGenerated: false, faceConfidence: 0 });
       return;
     }
-
     setSelfieFile(file);
+    setPreview(URL.createObjectURL(file));
     setAiResult(null);
     setChecking(true);
-
     try {
-      const result = await checkSelfieWithAI(file);
+      const result = await checkSelfieWithAI(file, idImageUrl);
       setAiResult(result);
     } catch {
-      setAiResult({
-        status: 'skipped',
-        faceDetected: null,
-        isRealFace: null,
-        isAIGenerated: null,
-        faceConfidence: null,
-        detail: 'AI check could not run. Admin will review manually.',
-      });
+      setAiResult({ status: 'skipped', detail: 'AI check unavailable. Admin will review manually.', faceDetected: null, isRealFace: null, isAIGenerated: null, faceConfidence: null });
     } finally {
       setChecking(false);
     }
   };
 
-  // Block submission if AI says it's definitely AI-generated or no face
   const isBlocked = aiResult?.status === 'failed';
-  const isSuspicious = aiResult?.status === 'suspicious';
 
   return (
     <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }}>
       <h2 className="text-2xl font-black text-surface-950 mb-1 text-center">Take a Selfie</h2>
       <p className="text-surface-500 text-sm text-center mb-6">
-        A clear, well-lit photo of your face. No filters, no AI images.
+        A live selfie of your face — must match your college ID
       </p>
 
-      <UploadZone
-        label="Take or upload selfie"
-        hint="JPG or PNG only · Must be a real photo of your face"
-        icon={<Camera size={28} />}
+      <ImageCapture
+        label="Your Selfie"
+        hint="Take a live photo of your face using front camera"
         uploaded={!!selfieFile && !isBlocked}
-        onUpload={handleFileSelect}
+        preview={!isBlocked ? preview : null}
+        onCapture={handleCapture}
+        onRemove={() => { setSelfieFile(null); setPreview(null); setAiResult(null); }}
         accept="image/jpeg,image/png,image/webp"
+        cameraLabel="Take Selfie"
       />
 
-      {/* AI checking spinner */}
+      {/* AI checking */}
       {checking && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
           className="flex items-center gap-2.5 mt-3 p-3.5 rounded-2xl bg-brand-50 border border-brand-100">
           <Loader size={15} className="text-brand-500 animate-spin flex-shrink-0" />
           <div>
             <p className="text-xs font-bold text-brand-700">Analysing image with AI…</p>
-            <p className="text-xs text-brand-500 mt-0.5">Checking for real face and verifying authenticity</p>
+            <p className="text-xs text-brand-500 mt-0.5">
+              {idImageUrl ? 'Checking face, authenticity, and matching with ID photo' : 'Checking face authenticity'}
+            </p>
           </div>
         </motion.div>
       )}
 
-      {/* AI result */}
       <AIResultBanner result={aiResult} />
 
-      {/* Tips */}
+      {/* Requirements */}
       <div className="mt-4 bg-surface-50 rounded-2xl p-4 border border-surface-100">
         <p className="text-xs font-semibold text-surface-600 mb-2">Requirements</p>
         <ul className="space-y-1.5">
           {[
-            'Real photo of your face — not AI generated, not a drawing',
-            'Face must be clearly visible and centered',
-            'Good lighting — avoid strong backlighting',
-            'Remove sunglasses, masks, or hats',
+            'Take a live selfie — not a photo of a photo',
+            'Real face only — no AI-generated images',
+            'Face must match your college ID photo',
+            'Good lighting, no sunglasses or hats',
           ].map(tip => (
             <li key={tip} className="flex items-start gap-2 text-xs text-surface-500">
               <CheckCircle size={12} className="text-green-500 mt-0.5 flex-shrink-0" />
@@ -289,13 +277,10 @@ function StepSelfie({ onNext, loading }) {
         </ul>
       </div>
 
-      {/* Suspicious warning */}
-      {isSuspicious && (
+      {aiResult?.status === 'suspicious' && (
         <div className="mt-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
-          <p className="text-xs font-semibold text-amber-700 mb-1">Your image has been flagged</p>
-          <p className="text-xs text-amber-600">
-            You can still submit — your verification will be manually reviewed by our admin team
-            and may take longer than usual. If you have a better photo, tap the upload zone to replace it.
+          <p className="text-xs text-amber-700 leading-relaxed">
+            Your image was flagged. You can still submit — an admin will manually review your documents and may take longer.
           </p>
         </div>
       )}
@@ -304,14 +289,14 @@ function StepSelfie({ onNext, loading }) {
         disabled={!selfieFile || isBlocked || checking}
         loading={loading}
         onClick={() => onNext({ selfieFile, aiResult })}>
-        {isBlocked ? 'Please Upload a Valid Selfie' : 'Submit for Review'}
+        {isBlocked ? 'Please Retake Selfie' : 'Submit for Review'}
       </Button>
     </motion.div>
   );
 }
 
 // ─── Step 3: Review pending ───────────────────────────────────────────────────
-function StepReview({ aiStatus }) {
+function StepReview({ aiStatus, profile }) {
   const isSuspicious = aiStatus === 'suspicious';
 
   return (
@@ -334,88 +319,109 @@ function StepReview({ aiStatus }) {
       </div>
 
       <h2 className="text-2xl font-black text-surface-950 mb-2">
-        {isSuspicious ? 'Under Manual Review' : 'Verification Pending'}
+        {isSuspicious ? 'Under Manual Review' : 'Verification Submitted'}
       </h2>
       <p className="text-surface-500 mb-6 max-w-xs mx-auto leading-relaxed text-sm">
         {isSuspicious
-          ? 'Your selfie was flagged by our AI check and will be manually reviewed by our team. This may take a bit longer.'
-          : "We're reviewing your documents. This usually takes under 30 minutes."}
+          ? 'Your selfie was flagged by AI. An admin will manually review your college ID and selfie.'
+          : 'We\'ll review your college ID and selfie. This usually takes under 30 minutes.'}
       </p>
 
-      {isSuspicious && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 text-left">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle size={16} className="text-amber-500 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-xs font-bold text-amber-700">Why was my image flagged?</p>
-              <p className="text-xs text-amber-600 mt-1 leading-relaxed">
-                Our AI detected that your selfie may not be a genuine real-time photo.
-                This could be a false positive. A human admin will review your documents
-                and approve your account if everything looks legitimate.
-              </p>
-            </div>
-          </div>
+      {/* Lock notice */}
+      <div className="bg-surface-50 border border-surface-100 rounded-2xl p-4 mb-5 flex items-start gap-3 text-left">
+        <Lock size={16} className="text-surface-400 flex-shrink-0 mt-0.5" />
+        <p className="text-xs text-surface-500 leading-relaxed">
+          Your verification is now under review and cannot be resubmitted. If there's an issue, please contact support.
+        </p>
+      </div>
+
+      {profile?.gender === 'female' && (
+        <div className="bg-pink-50 border border-pink-100 rounded-2xl p-3.5 mb-4 text-left">
+          <p className="text-xs font-bold text-pink-700 mb-0.5">Women-only rides eligibility</p>
+          <p className="text-xs text-pink-600 leading-relaxed">
+            Your gender is registered as Female. Once verified, you can book and offer women-only rides.
+          </p>
         </div>
       )}
 
-      <div className="bg-surface-50 rounded-2xl p-5 text-left mb-6 border border-surface-100">
+      <div className="bg-surface-50 rounded-2xl p-5 text-left mb-4 border border-surface-100">
         {[
           { label: 'Documents received',          done: true  },
-          { label: 'AI image check complete',      done: true, suspicious: isSuspicious },
-          { label: 'ID verification in progress',  done: false, active: true },
-          { label: 'Selfie match',                 done: false },
-          { label: 'Account activated',            done: false },
+          { label: 'AI image analysis',           done: true,  suspicious: isSuspicious },
+          { label: 'Admin review in progress',    done: false, active: true },
+          { label: 'Account verified',            done: false },
         ].map((s, i) => (
           <div key={i} className="flex items-center gap-3 py-2">
             <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
-              s.done && s.suspicious ? 'bg-amber-400' :
-              s.done  ? 'bg-green-500' :
-              s.active ? 'bg-amber-400 animate-pulse' : 'bg-surface-200'
+              s.done && s.suspicious ? 'bg-amber-400' : s.done ? 'bg-green-500' : s.active ? 'bg-amber-400 animate-pulse' : 'bg-surface-200'
             }`}>
               {s.done
-                ? s.suspicious
-                  ? <AlertTriangle size={10} className="text-white" />
-                  : <CheckCircle size={12} className="text-white" />
-                : <div className="w-2 h-2 rounded-full bg-white" />
-              }
+                ? s.suspicious ? <AlertTriangle size={10} className="text-white" /> : <CheckCircle size={12} className="text-white" />
+                : <div className="w-2 h-2 rounded-full bg-white" />}
             </div>
             <span className={`text-sm font-medium ${
-              s.done && s.suspicious ? 'text-amber-600' :
-              s.done   ? 'text-surface-700' :
-              s.active ? 'text-amber-600'   : 'text-surface-400'}`}>
+              s.done && s.suspicious ? 'text-amber-600' : s.done ? 'text-surface-700' : s.active ? 'text-amber-600' : 'text-surface-400'}`}>
               {s.label}
             </span>
           </div>
         ))}
       </div>
-
       <p className="text-xs text-surface-400">You'll be notified once your verification is complete.</p>
-      {/* Gender note for women-only rides */}
-      {profile?.gender === 'female' && (
-        <div className="mt-4 bg-pink-50 border border-pink-100 rounded-2xl p-3.5 text-left">
-          <p className="text-xs font-bold text-pink-700 mb-1">Women-only rides eligibility</p>
-          <p className="text-xs text-pink-600 leading-relaxed">
-            Your gender is registered as <strong>Female</strong>. Once verified, you'll be able to book and offer women-only rides. Our admin will confirm your gender matches your college ID during review.
-          </p>
-        </div>
-      )}
     </motion.div>
   );
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function VerificationPage() {
-  const [step,            setStep]            = useState(0);
-  const [submitting,      setSubmitting]       = useState(false);
-  const [aiStatus,        setAiStatus]         = useState(null);
-  const [verificationData, setVerificationData] = useState({
-    idFile: null, name: '', college: '', enroll: '', selfieFile: null,
-  });
   const toast   = useToast();
   const { user, profile, refreshProfile } = useAuth();
 
+  // If already submitted/approved, lock the form
+  const verificationStatus = profile?.verification_status;
+  const isLocked = verificationStatus === 'pending' || verificationStatus === 'approved';
+
+  const [step,             setStep]             = useState(0);
+  const [submitting,       setSubmitting]        = useState(false);
+  const [aiStatus,         setAiStatus]          = useState(null);
+  const [verificationData, setVerificationData]  = useState({
+    idFile: null, idPreview: null, name: '', college: '', enroll: '', selfieFile: null,
+  });
+
+  if (isLocked) {
+    return (
+      <div className="min-h-screen bg-surface-50 flex flex-col items-center pt-20 pb-28 px-4">
+        <div className="w-full max-w-md mt-8">
+          <div className="bg-white rounded-3xl p-8 card-shadow border border-surface-100 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-green-50 flex items-center justify-center mx-auto mb-4">
+              {verificationStatus === 'approved'
+                ? <CheckCircle size={32} className="text-green-500" />
+                : <Lock size={32} className="text-brand-500" />
+              }
+            </div>
+            <h2 className="text-2xl font-black text-surface-950 mb-2">
+              {verificationStatus === 'approved' ? 'Verified Student' : 'Verification Under Review'}
+            </h2>
+            <p className="text-surface-500 text-sm leading-relaxed">
+              {verificationStatus === 'approved'
+                ? 'Your college ID and selfie have been verified. You have full access to all features.'
+                : 'Your documents have been submitted and are being reviewed. This usually takes under 30 minutes.'}
+            </p>
+            {verificationStatus === 'pending' && (
+              <div className="mt-5 bg-surface-50 border border-surface-100 rounded-2xl p-3.5 flex items-center gap-2.5">
+                <Lock size={14} className="text-surface-400 flex-shrink-0" />
+                <p className="text-xs text-surface-500">
+                  Verification is locked while under review. Contact support if you need help.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const handleStep1 = (data) => {
-    setVerificationData(prev => ({ ...prev, ...data }));
+    setVerificationData(prev => ({ ...prev, ...data, idPreview: data.preview }));
     setStep(1);
   };
 
@@ -425,7 +431,6 @@ export default function VerificationPage() {
     try {
       const profileId = profile?.id ?? user.id;
 
-      // Save AI result to profile before uploading docs
       if (aiResult && aiResult.status !== 'skipped') {
         await saveAICheckResult(profileId, aiResult);
         setAiStatus(aiResult.status);
@@ -436,21 +441,20 @@ export default function VerificationPage() {
         enrollmentNo:  verificationData.enroll,
         collegeIdFile: verificationData.idFile,
         selfieFile,
-        extraData: aiResult?.status === 'suspicious'
-          ? { verification_status: 'pending', ai_check_status: 'suspicious' }
-          : {},
       });
 
-      // Refresh profile so verification_status shows as 'pending' immediately
       await refreshProfile();
       setStep(2);
-      toast('Documents submitted successfully!', 'success');
+      toast('Documents submitted!', 'success');
     } catch (err) {
       toast(err.message || 'Submission failed. Please try again.', 'error');
     } finally {
       setSubmitting(false);
     }
   };
+
+  // Get uploaded ID URL for face comparison (from profile or local preview)
+  const idImageUrl = profile?.college_id_url ?? null;
 
   return (
     <div className="min-h-screen bg-surface-50 flex flex-col items-center pt-20 pb-28 sm:pb-16 px-4">
@@ -470,8 +474,8 @@ export default function VerificationPage() {
         <div className="bg-white rounded-3xl p-6 sm:p-8 card-shadow border border-surface-100">
           <AnimatePresence mode="wait">
             {step === 0 && <StepCollegeID    key="id"     onNext={handleStep1} />}
-            {step === 1 && <StepSelfie       key="selfie" onNext={handleStep2} loading={submitting} />}
-            {step === 2 && <StepReview       key="review" aiStatus={aiStatus} />}
+            {step === 1 && <StepSelfie       key="selfie" onNext={handleStep2} loading={submitting} idImageUrl={idImageUrl} />}
+            {step === 2 && <StepReview       key="review" aiStatus={aiStatus} profile={profile} />}
           </AnimatePresence>
         </div>
       </div>

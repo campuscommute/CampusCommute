@@ -132,10 +132,10 @@ export default function DashboardPage() {
   const college     = profile?.college      ?? '';
 
   return (
-    <div className="min-h-screen bg-surface-50 pb-28 sm:pb-8">
+    <div className="min-h-screen bg-surface-50 pb-28 sm:pb-8 overflow-x-hidden">
       {/* Top header */}
       <div className="bg-white border-b border-surface-100 pt-20 pb-4 px-4 sm:px-6">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Avatar name={displayName} src={profile?.avatar_url} size="md" verified={isVerified} />
             <div>
@@ -204,7 +204,7 @@ export default function DashboardPage() {
           <div className="flex-1">
             {isVerified ? (
               <>
-                <p className="font-bold text-green-800 text-sm">🎓 Verified Student</p>
+                <p className="font-bold text-green-800 text-sm">Verified Student</p>
                 <p className="text-green-600 text-xs">{college}</p>
               </>
             ) : (
