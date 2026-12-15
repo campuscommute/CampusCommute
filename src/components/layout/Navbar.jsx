@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { LayoutDashboard, LogOut, Menu, MessageCircle, X } from 'lucide-react';
+import { Bell, LayoutDashboard, LogOut, Menu, MessageCircle, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -160,8 +160,21 @@ export default function Navbar({ onOpenAdmin }) {
             )}
           </div>
 
-          {/* Mobile — hamburger only (no Bell — messages in bottom nav) */}
+          {/* Mobile — messages bell + hamburger */}
           <div className="md:hidden flex items-center gap-1">
+            {isAuthenticated && (
+              <Link
+                to="/messages"
+                className="relative w-10 h-10 flex items-center justify-center rounded-xl hover:bg-surface-100 transition-colors text-surface-600"
+              >
+                <Bell size={22} />
+                {unread > 0 && (
+                  <span className="absolute top-1 right-1 min-w-[14px] h-3.5 px-0.5 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                    {unread > 9 ? '9+' : unread}
+                  </span>
+                )}
+              </Link>
+            )}
             <button
               onClick={() => setMenuOpen(v => !v)}
               className="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-surface-100 transition-colors text-surface-700"

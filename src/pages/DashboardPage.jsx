@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import {
-  ArrowRight, Bell, Calendar, Car, CheckCircle,
+  ArrowRight, Calendar, Car, CheckCircle,
   Clock, GraduationCap, MapPin, Star, TrendingUp
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -10,7 +10,6 @@ import { getMyBookings } from '../services/bookingsService';
 import Avatar from '../components/ui/Avatar';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
-import { useToast } from '../components/ui/Toast';
 
 function StatCard({ label, value, icon, color = 'brand', delay = 0 }) {
   return (
@@ -18,9 +17,9 @@ function StatCard({ label, value, icon, color = 'brand', delay = 0 }) {
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay, type: 'spring', stiffness: 300, damping: 24 }}
-      className="bg-white rounded-2xl p-4 card-shadow border border-surface-50 flex items-center gap-3"
+      className="bg-white rounded-2xl p-3 card-shadow border border-surface-50 flex flex-col items-center text-center gap-2"
     >
-      <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
         color === 'brand' ? 'bg-brand-50' :
         color === 'green' ? 'bg-green-50' :
         color === 'amber' ? 'bg-amber-50' : 'bg-surface-50'
@@ -32,8 +31,8 @@ function StatCard({ label, value, icon, color = 'brand', delay = 0 }) {
         }`}>{icon}</span>
       </div>
       <div>
-        <p className="text-xl font-black text-surface-950">{value}</p>
-        <p className="text-xs text-surface-400 font-medium">{label}</p>
+        <p className="text-lg font-black text-surface-950 leading-tight">{value}</p>
+        <p className="text-[11px] text-surface-400 font-medium leading-tight">{label}</p>
       </div>
     </motion.div>
   );
@@ -109,7 +108,6 @@ function UpcomingRideCard({ booking }) {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const toast    = useToast();
   const { user, profile } = useAuth();
 
   const [upcomingBooking, setUpcomingBooking] = useState(null);
@@ -135,22 +133,14 @@ export default function DashboardPage() {
     <div className="min-h-screen bg-surface-50 pb-28 sm:pb-8 overflow-x-hidden">
       {/* Top header */}
       <div className="bg-white border-b border-surface-100 pt-20 pb-4 px-4 sm:px-6">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="max-w-3xl mx-auto flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             <Avatar name={displayName} src={profile?.avatar_url} size="md" verified={isVerified} />
-            <div>
+            <div className="min-w-0">
               <p className="text-xs text-surface-400 font-medium">{greeting},</p>
-              <p className="font-bold text-surface-900">{displayName.split(' ')[0]}</p>
+              <p className="font-bold text-surface-900 truncate">{displayName.split(' ')[0]}</p>
             </div>
           </div>
-          <motion.button
-            whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-            onClick={() => toast('No new notifications', 'info')}
-            className="relative w-10 h-10 rounded-2xl bg-surface-50 border border-surface-100 flex items-center justify-center text-surface-500 hover:text-surface-700 transition-colors"
-          >
-            <Bell size={18} />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-brand-500 rounded-full border border-white" />
-          </motion.button>
         </div>
       </div>
 
