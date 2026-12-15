@@ -1,295 +1,303 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
-const AuthContext  = createContext(null);
-const PROFILE_KEY  = 'cc_profile_cache';
-const PHONE_KEY    = 'cc_phone_cache'; // stores last signed-in phone for reliable re-fetch
+// ─────────────────────────────────────────────────────────────────────────────
+//  UniCommute Auth Context
+//  Strategy:
+//  - On sign-in: load full profile by phone, store phone in localStorage
+//  - On refresh: re-fetch profile by phone (reliable, no session-uid race)
+//  - isAdmin: purely from profile.role, phone, or hardcoded profile ID
+// ─────────────────────────────────────────────────────────────────────────────
 
-const ADMIN_PHONES       = ['9220612315'];
-const ADMIN_PROFILE_IDS  = ['98785d81-35ee-4816-b4aa-77b61314543b'];
+const AuthContext = createContext(null);
+
+const PROFILE_KEY = 'uc_profile';  // cached profile JSON
+const PHONE_KEY   = 'uc_phone';    // cached phone for refresh lookups
+
+// ─── Admin config ─────────────────────────────────────────────────────────────
+const ADMIN_PHONES      = ['9220612315'];
+const ADMIN_PROFILE_IDS = ['98785d81-35ee-4816-b4aa-77b61314543b'];
 
 const isAdminPhone = (phone) => {
   if (!phone) return false;
-  const clean = String(phone).replace(/\D/g, '');
-  return ADMIN_PHONES.some(p => clean === p || clean.endsWith(p));
+  const c = String(phone).replace(/\D/g, '');
+  return ADMIN_PHONES.some(p => c === p || c.endsWith(p));
 };
 
-const hashPin   = (pin, phone) => btoa(`${pin}:${phone.replace(/\D/g, '')}`);
+// ─── PIN helpers ──────────────────────────────────────────────────────────────
+const hashPin   = (pin, phone) => btoa(`${pin}:${phone.replace(/\D/g,'')}`);
 const verifyPin = (pin, phone, hash) => {
-  try { return atob(hash) === `${pin}:${phone.replace(/\D/g, '')}`; }
+  try { return atob(hash) === `${pin}:${phone.replace(/\D/g,'')}`; }
   catch { return false; }
 };
 
-const readCachedProfile  = ()  => { try { return JSON.parse(localStorage.getItem(PROFILE_KEY)); } catch { return null; } };
-const writeCachedProfile = (p) => { try { if (p) localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); else localStorage.removeItem(PROFILE_KEY); } catch {} };
-const readCachedPhone    = ()  => { try { return localStorage.getItem(PHONE_KEY) ?? null; } catch { return null; } };
-const writeCachedPhone   = (p) => { try { if (p) localStorage.setItem(PHONE_KEY, p); else localStorage.removeItem(PHONE_KEY); } catch {} };
+// ─── Storage helpers ──────────────────────────────────────────────────────────
+const getCache    = (key)      => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const setCache    = (key, val) => { try { if (val != null) localStorage.setItem(key, JSON.stringify(val)); else localStorage.removeItem(key); } catch {} };
+const getPhone    = ()         => { try { return localStorage.getItem(PHONE_KEY) ?? null; } catch { return null; } };
+const setPhone    = (p)        => { try { if (p) localStorage.setItem(PHONE_KEY, p); else localStorage.removeItem(PHONE_KEY); } catch {} };
 
-// ─── Fetch profile by phone (most reliable — phone never changes) ────────────
-async function fetchProfileByPhone(phone) {
+// ─── Load profile by phone (most reliable — immune to session-uid races) ──────
+async function loadProfileByPhone(phone) {
   if (!phone) return null;
   const clean = String(phone).replace(/\D/g, '');
-  const { data: rows } = await supabase
+  if (clean.length < 10) return null;
+  const { data } = await supabase
     .from('profiles')
     .select('*')
     .eq('phone', clean);
-  if (!rows || rows.length === 0) return null;
-  // Prefer admin row if duplicates exist
-  return rows.find(r => r.role === 'admin') ?? rows[0];
+  if (!data || data.length === 0) return null;
+  return data.find(r => r.role === 'admin') ?? data[0];
 }
 
-export function AuthProvider({ children }) {
-  const cached = readCachedProfile();
-  const [user,    setUser]    = useState(null);
-  const [profile, setProfile] = useState(cached);
-  const [session, setSession] = useState(null);
-  const [loading, setLoading] = useState(true); // always start loading to fetch fresh
+// ─── Load profile by uid (fallback) ──────────────────────────────────────────
+async function loadProfileByUid(uid) {
+  if (!uid) return null;
+  const { data } = await supabase
+    .from('profiles')
+    .select('*')
+    .or(`id.eq.${uid},auth_id.eq.${uid}`)
+    .maybeSingle();
+  return data ?? null;
+}
 
-  // ─── Fetch by uid (fallback when phone not available) ────────────────────
-  const fetchProfileByUid = useCallback(async (userId) => {
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .or(`id.eq.${userId},auth_id.eq.${userId}`)
-      .maybeSingle();
-    if (data) {
-      setProfile(data);
-      writeCachedProfile(data);
-      if (data.phone) writeCachedPhone(data.phone);
-    }
-    return data;
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function AuthProvider({ children }) {
+  const [user,    setUser]    = useState(null);
+  const [profile, setProfile] = useState(() => getCache(PROFILE_KEY));
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // ─── Set profile helper ───────────────────────────────────────────────────
+  const applyProfile = useCallback((p) => {
+    setProfile(p);
+    setCache(PROFILE_KEY, p);
+    if (p?.phone) setPhone(p.phone);
   }, []);
 
-  // ─── Realtime: watch own profile for admin-triggered changes ─────────────
+  // ─── Realtime: watch own profile row ─────────────────────────────────────
   useEffect(() => {
     if (!profile?.id) return;
-    const channel = supabase
-      .channel(`profile_own:${profile.id}`)
+    const ch = supabase
+      .channel(`uc_profile:${profile.id}`)
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'profiles',
         filter: `id=eq.${profile.id}`,
-      }, (payload) => {
-        const updated = { ...profile, ...payload.new };
-        setProfile(updated);
-        writeCachedProfile(updated);
-        if (updated.phone) writeCachedPhone(updated.phone);
-      })
+      }, ({ new: row }) => applyProfile({ ...profile, ...row }))
       .subscribe();
-    return () => { channel.unsubscribe(); };
-  }, [profile?.id]);
+    return () => { ch.unsubscribe(); };
+  }, [profile?.id, applyProfile]);
 
-  // ─── Boot ─────────────────────────────────────────────────────────────────
+  // ─── Boot: restore session + fetch fresh profile ─────────────────────────
   useEffect(() => {
+    let mounted = true;
+
     const boot = async () => {
       try {
         const { data: { session: s } } = await supabase.auth.getSession();
+        if (!mounted) return;
+
         setSession(s);
         setUser(s?.user ?? null);
 
         if (!s?.user) {
-          setProfile(null);
-          writeCachedProfile(null);
-          writeCachedPhone(null);
+          applyProfile(null);
+          setPhone(null);
           setLoading(false);
           return;
         }
 
-        // Strategy: use cached phone to fetch profile — it's always correct
-        // This avoids auth_id mismatch race condition entirely
-        const cachedPhone = readCachedPhone();
-        if (cachedPhone) {
-          const data = await fetchProfileByPhone(cachedPhone);
-          if (data) {
-            setProfile(data);
-            writeCachedProfile(data);
-            // Update auth_id in background so future uid-based queries work
-            if (data.auth_id !== s.user.id) {
-              supabase.from('profiles')
-                .update({ auth_id: s.user.id })
-                .eq('id', data.id)
-                .then(() => {
-                  writeCachedProfile({ ...data, auth_id: s.user.id });
-                })
-                .catch(() => {});
-            }
-            setLoading(false);
-            return;
-          }
-        }
+        // Try phone first (never stale), then uid fallback
+        const cachedPhone = getPhone();
+        let p = cachedPhone ? await loadProfileByPhone(cachedPhone) : null;
+        if (!p) p = await loadProfileByUid(s.user.id);
 
-        // Fallback: fetch by uid
-        await fetchProfileByUid(s.user.id);
+        if (!mounted) return;
+
+        if (p) {
+          applyProfile(p);
+          // Sync auth_id silently if needed
+          if (p.auth_id !== s.user.id) {
+            supabase.from('profiles')
+              .update({ auth_id: s.user.id })
+              .eq('id', p.id)
+              .then(() => applyProfile({ ...p, auth_id: s.user.id }))
+              .catch(() => {});
+          }
+        } else {
+          // No profile found — clear everything
+          applyProfile(null);
+          setPhone(null);
+        }
       } catch (err) {
         console.error('[Auth] Boot error:', err);
-        // Show cached profile if available rather than blank state
-        const c = readCachedProfile();
-        if (c) setProfile(c);
+        // Show cached profile rather than blank
+        const c = getCache(PROFILE_KEY);
+        if (c && mounted) setProfile(c);
       } finally {
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     };
 
     boot();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => {
-      setSession(s);
-      setUser(s?.user ?? null);
-      if (!s?.user) {
-        setProfile(null);
-        writeCachedProfile(null);
-        writeCachedPhone(null);
+    // onAuthStateChange only handles sign-out
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'SIGNED_OUT') {
+        setSession(null);
+        setUser(null);
+        applyProfile(null);
+        setPhone(null);
+      } else if (s) {
+        setSession(s);
+        setUser(s.user ?? null);
       }
-      // Don't re-fetch on auth state change — boot() already handled it
-      // and sign-in sets the profile directly
     });
 
-    return () => { subscription.unsubscribe(); };
-  }, [fetchProfileByUid]);
+    return () => { mounted = false; subscription.unsubscribe(); };
+  }, [applyProfile]);
 
   // ─── SIGN UP ─────────────────────────────────────────────────────────────
   const signUp = useCallback(async ({ name, email, phone, college, gender, pin }) => {
-    const cleanPhone = phone.replace(/\D/g, '');
+    const clean = phone.replace(/\D/g, '');
 
     if (!name?.trim())                                    throw new Error('Name is required.');
     if (!email?.trim() || !/^\S+@\S+\.\S+$/.test(email)) throw new Error('Enter a valid email address.');
-    if (cleanPhone.length !== 10)                         throw new Error('Enter a valid 10-digit mobile number.');
+    if (clean.length !== 10)                              throw new Error('Enter a valid 10-digit mobile number.');
     if (!college?.trim())                                 throw new Error('College is required.');
     if (!gender)                                          throw new Error('Please select your gender.');
     if (!/^\d{4}$/.test(pin))                             throw new Error('PIN must be exactly 4 digits.');
 
-    // Block admin phone from new sign-ups
-    if (isAdminPhone(cleanPhone)) {
+    // Block admin phone from new registrations
+    if (isAdminPhone(clean)) {
       throw new Error('This number is reserved. Please use the Log In tab.');
     }
 
-    const { data: byPhone } = await supabase
-      .from('profiles').select('id').eq('phone', cleanPhone).maybeSingle();
-    if (byPhone) throw new Error('This mobile number is already registered. Try logging in.');
+    const { data: existing } = await supabase
+      .from('profiles').select('id').eq('phone', clean).maybeSingle();
+    if (existing) throw new Error('This number is already registered. Please log in.');
 
-    // Check if phone is banned
+    // Ban check (graceful if table missing)
     try {
-      const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
-      if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
-    } catch (banErr) {
-      if (banErr.message?.includes('banned')) throw banErr;
-    }
+      const { data: banned } = await supabase.rpc('is_phone_banned', { p_phone: clean });
+      if (banned) throw new Error('This number has been banned from UniCommute.');
+    } catch (e) { if (e.message?.includes('banned')) throw e; }
 
     const { data: byEmail } = await supabase
       .from('profiles').select('id').eq('email', email.trim().toLowerCase()).maybeSingle();
-    if (byEmail) throw new Error('This email is already registered. Try logging in.');
+    if (byEmail) throw new Error('This email is already registered. Please log in.');
 
-    const { data: anonData, error: anonErr } = await supabase.auth.signInAnonymously();
+    const { data: anon, error: anonErr } = await supabase.auth.signInAnonymously();
     if (anonErr) throw new Error(anonErr.message);
 
-    const uid = anonData.user.id;
     const newProfile = {
-      id:                  uid,
+      id:                  anon.user.id,
       name:                name.trim(),
       email:               email.trim().toLowerCase(),
-      phone:               cleanPhone,
+      phone:               clean,
       college:             college.trim(),
       gender,
-      pin_hash:            hashPin(pin, cleanPhone),
+      pin_hash:            hashPin(pin, clean),
       is_verified:         false,
       verification_status: 'unsubmitted',
       rating:              0,
       total_rides:         0,
     };
 
-    const { error: profileErr } = await supabase.from('profiles').upsert(newProfile);
-    if (profileErr) throw new Error(profileErr.message);
-
-    writeCachedProfile(newProfile);
-    writeCachedPhone(cleanPhone);
-    setProfile(newProfile);
-    return anonData;
-  }, []);
-
-  // ─── SIGN IN — phone + PIN ────────────────────────────────────────────────
-  const signInWithPhone = useCallback(async ({ phone, pin }) => {
-    const cleanPhone = phone.replace(/\D/g, '');
-    if (cleanPhone.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
-    if (!/^\d{4}$/.test(pin))     throw new Error('PIN must be 4 digits.');
-
-    // Load all profiles for this phone, prefer admin
-    const { data: profiles, error: profErr } = await supabase
-      .from('profiles').select('*').eq('phone', cleanPhone);
-
+    const { error: profErr } = await supabase.from('profiles').upsert(newProfile);
     if (profErr) throw new Error(profErr.message);
-    if (!profiles || profiles.length === 0)
+
+    applyProfile(newProfile);
+    return anon;
+  }, [applyProfile]);
+
+  // ─── SIGN IN ──────────────────────────────────────────────────────────────
+  const signInWithPhone = useCallback(async ({ phone, pin }) => {
+    const clean = phone.replace(/\D/g, '');
+    if (clean.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
+    if (!/^\d{4}$/.test(pin)) throw new Error('PIN must be 4 digits.');
+
+    // Load all profiles for this phone
+    const { data: rows, error } = await supabase
+      .from('profiles').select('*').eq('phone', clean);
+
+    if (error) throw new Error(error.message);
+    if (!rows || rows.length === 0)
       throw new Error('No account found with this number. Please sign up first.');
 
-    const prof = profiles.find(p => p.role === 'admin') ?? profiles[0];
+    // Admin row takes priority
+    const prof = rows.find(r => r.role === 'admin') ?? rows[0];
 
-    // Ban check
+    // Ban check (graceful)
     try {
-      const { data: isBanned } = await supabase.rpc('is_phone_banned', { p_phone: cleanPhone });
-      if (isBanned) throw new Error('This mobile number has been banned from UniCommute.');
-    } catch (banErr) {
-      if (banErr.message?.includes('banned')) throw banErr;
-    }
+      const { data: banned } = await supabase.rpc('is_phone_banned', { p_phone: clean });
+      if (banned) throw new Error('This number has been banned from UniCommute.');
+    } catch (e) { if (e.message?.includes('banned')) throw e; }
 
-    if (prof.pin_hash && !verifyPin(pin, cleanPhone, prof.pin_hash)) {
+    if (prof.pin_hash && !verifyPin(pin, clean, prof.pin_hash)) {
       throw new Error('Incorrect PIN. Please try again.');
     }
 
-    // Store phone immediately — this is the key that survives refreshes
-    writeCachedPhone(cleanPhone);
-    writeCachedProfile(prof);
-    setProfile(prof);
+    // Store profile + phone immediately
+    applyProfile(prof);
 
-    // Check for existing compatible session
+    // Reuse existing session if compatible
     const { data: { session: existing } } = await supabase.auth.getSession();
     if (existing?.user && (existing.user.id === prof.id || existing.user.id === prof.auth_id)) {
       if (!prof.pin_hash) {
-        await supabase.from('profiles').update({ pin_hash: hashPin(pin, cleanPhone) }).eq('id', prof.id);
+        await supabase.from('profiles').update({ pin_hash: hashPin(pin, clean) }).eq('id', prof.id);
       }
       return { session: existing, user: existing.user, profile: prof };
     }
 
-    // Create new anon session
+    // New session
     await supabase.auth.signOut();
-    const { data: anonData, error: anonErr } = await supabase.auth.signInAnonymously();
+    const { data: anon, error: anonErr } = await supabase.auth.signInAnonymously();
     if (anonErr) throw new Error(anonErr.message);
 
-    const newUid = anonData.user.id;
-
-    // Update auth_id asynchronously — phone cache already ensures correct profile on reload
+    // Async auth_id update — does NOT block login
     supabase.from('profiles').update({
-      auth_id:  newUid,
-      ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, cleanPhone) }),
+      auth_id:  anon.user.id,
+      ...(prof.pin_hash ? {} : { pin_hash: hashPin(pin, clean) }),
     }).eq('id', prof.id).then(() => {
-      writeCachedProfile({ ...prof, auth_id: newUid });
+      applyProfile({ ...prof, auth_id: anon.user.id });
     }).catch(() => {});
 
-    return { ...anonData, profile: prof };
-  }, []);
+    return { ...anon, profile: prof };
+  }, [applyProfile]);
 
   // ─── Sign out ─────────────────────────────────────────────────────────────
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
-    setUser(null); setProfile(null); setSession(null);
-    writeCachedProfile(null);
-    writeCachedPhone(null);
-  }, []);
+    setUser(null); setSession(null);
+    applyProfile(null);
+    setPhone(null);
+  }, [applyProfile]);
 
   // ─── Update profile ───────────────────────────────────────────────────────
   const updateProfile = useCallback(async (updates) => {
     if (!user) return;
-    const profileId = profile?.id ?? user.id;
+    const id = profile?.id ?? user.id;
     const { data, error } = await supabase
-      .from('profiles').update(updates).eq('id', profileId).select().maybeSingle();
+      .from('profiles').update(updates).eq('id', id).select().maybeSingle();
     if (error) throw error;
-    if (data) {
-      setProfile(data);
-      writeCachedProfile(data);
-      if (data.phone) writeCachedPhone(data.phone);
-    }
+    if (data) applyProfile(data);
     return data;
-  }, [user, profile]);
+  }, [user, profile, applyProfile]);
+
+  // ─── Refresh profile (for external callers) ───────────────────────────────
+  const refreshProfile = useCallback(async () => {
+    const phone = getPhone();
+    const p = phone
+      ? await loadProfileByPhone(phone)
+      : user ? await loadProfileByUid(user.id) : null;
+    if (p) applyProfile(p);
+    return p;
+  }, [user, applyProfile]);
 
   // ─── isAdmin ──────────────────────────────────────────────────────────────
-  const isAdminCheck = (
+  const isAdmin = (
     profile?.role === 'admin' ||
     isAdminPhone(profile?.phone) ||
     ADMIN_PROFILE_IDS.includes(profile?.id)
@@ -299,21 +307,14 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider value={{
       user, profile, session, loading,
       isAuthenticated: !!user && !!profile,
-      isVerified:  profile?.is_verified ?? false,
-      isFemale:    profile?.gender === 'female',
-      isAdmin:     isAdminCheck,
+      isVerified:  profile?.is_verified   ?? false,
+      isFemale:    profile?.gender        === 'female',
+      isAdmin,
       signUp,
       signInWithPhone,
       signOut,
       updateProfile,
-      refreshProfile: async () => {
-        const phone = readCachedPhone();
-        if (phone) {
-          const data = await fetchProfileByPhone(phone);
-          if (data) { setProfile(data); writeCachedProfile(data); return data; }
-        }
-        if (user) return fetchProfileByUid(user.id);
-      },
+      refreshProfile,
     }}>
       {children}
     </AuthContext.Provider>
