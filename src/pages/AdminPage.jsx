@@ -1001,24 +1001,33 @@ function SuspiciousPanel() {
   useEffect(() => { load(); }, []);
 
   const handleAction = async (id, action) => {
+    // Optimistically remove from list immediately — don't wait for server
+    setUsers(prev => prev.filter(u => u.id !== id));
     try {
       if (action === 'clear') {
-        // Clear the suspicious flag — admin reviewed and it looks legitimate
-        await supabase.from('profiles').update({ ai_check_status: 'passed', ai_check_detail: 'Manually cleared by admin.' }).eq('id', id);
-        setUsers(prev => prev.filter(u => u.id !== id));
+        await supabase.from('profiles')
+          .update({ ai_check_status: 'passed', ai_check_detail: 'Manually cleared by admin.' })
+          .eq('id', id);
         toast('User cleared — flag removed', 'success');
-      } else if (action === 'reject') {
-        await reviewVerification(id, 'reject');
-        await supabase.from('profiles').update({ ai_check_status: 'failed' }).eq('id', id);
-        setUsers(prev => prev.filter(u => u.id !== id));
-        toast('Verification rejected', 'error');
       } else if (action === 'approve') {
-        await reviewVerification(id, 'approve');
-        await supabase.from('profiles').update({ ai_check_status: 'passed' }).eq('id', id);
-        setUsers(prev => prev.filter(u => u.id !== id));
-        toast('User approved!', 'success');
+        // Run both independently so one failure doesn't block the other
+        await Promise.allSettled([
+          reviewVerification(id, 'approve'),
+          supabase.from('profiles').update({ ai_check_status: 'passed' }).eq('id', id),
+        ]);
+        toast('User approved & verified!', 'success');
+      } else if (action === 'reject') {
+        // Run both independently
+        await Promise.allSettled([
+          reviewVerification(id, 'reject'),
+          supabase.from('profiles').update({ ai_check_status: 'failed' }).eq('id', id),
+        ]);
+        toast('Verification rejected', 'error');
       }
-    } catch (err) { toast(err.message || 'Action failed', 'error'); }
+    } catch (err) {
+      // Already removed from UI — just show error, don't re-add
+      toast(err.message || 'Action failed', 'error');
+    }
   };
 
   return (

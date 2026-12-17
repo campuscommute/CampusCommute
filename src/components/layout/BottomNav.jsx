@@ -56,6 +56,7 @@ export default function BottomNav({ onOpenAdmin }) {
     if (location.pathname === '/messages') {
       setUnread(0);
       prevUnreadRef.current = 0;
+      setNewMsgPop(false);
     }
   }, [location.pathname]);
 

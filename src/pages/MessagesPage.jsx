@@ -7,6 +7,7 @@ import {
   getConversations,
   getConversationCount,
   markAsRead,
+  markAllRead,
   sendMessage,
   subscribeToConversation,
 } from '../services/messagesService';
@@ -346,6 +347,9 @@ export default function MessagesPage() {
   useEffect(() => {
     if (!myId) { setConvosLoading(false); return; }
     setConvosLoading(true);
+    // Mark ALL unread messages as read the moment user opens /messages
+    // This clears the badge count across all conversations
+    markAllRead(myId).catch(() => {});
     getConversations(myId)
       .then(data => setConvos(data.map(c => ({ ...c, myId }))))
       .catch(() => toast('Could not load conversations', 'error'))

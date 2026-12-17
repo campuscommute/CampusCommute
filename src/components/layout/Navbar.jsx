@@ -45,7 +45,9 @@ export default function Navbar({ onOpenAdmin }) {
 
   // Clear badge when on /messages
   useEffect(() => {
-    if (location.pathname === '/messages') setUnread(0);
+    if (location.pathname === '/messages') {
+      setUnread(0);
+    }
   }, [location.pathname]);
 
   useEffect(() => { setMenuOpen(false); }, [location.pathname]);

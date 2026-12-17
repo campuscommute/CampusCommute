@@ -138,6 +138,16 @@ export async function markAsRead(userId, senderId) {
   if (error) throw error;
 }
 
+// ─── Mark ALL unread messages as read (called when user opens /messages) ──────
+export async function markAllRead(userId) {
+  if (!userId) return;
+  await supabase
+    .from('messages')
+    .update({ read: true })
+    .eq('receiver_id', userId)
+    .eq('read', false);
+}
+
 // ─── Get unread count ─────────────────────────────────────────────────────────
 export async function getUnreadCount(userId) {
   const { count, error } = await supabase
