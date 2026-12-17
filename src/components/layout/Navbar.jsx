@@ -36,13 +36,17 @@ export default function Navbar({ onOpenAdmin }) {
   // Poll unread count every 30s when authenticated
   useEffect(() => {
     if (!user) { setUnread(0); return; }
-    // Use profile.id (stable DB id) — user.id may be anon UID
     const profileId = profile?.id ?? user.id;
     const fetchUnread = () => getUnreadCount(profileId).then(setUnread).catch(() => {});
     fetchUnread();
     const interval = setInterval(fetchUnread, 30000);
     return () => clearInterval(interval);
   }, [user, profile]);
+
+  // Clear badge when on /messages
+  useEffect(() => {
+    if (location.pathname === '/messages') setUnread(0);
+  }, [location.pathname]);
 
   useEffect(() => { setMenuOpen(false); }, [location.pathname]);
 

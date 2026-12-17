@@ -11,6 +11,7 @@ import {
   subscribeToConversation,
 } from '../services/messagesService';
 import { getProfile } from '../services/usersService';
+import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import Avatar from '../components/ui/Avatar';
 import { useToast } from '../components/ui/Toast';
@@ -78,7 +79,15 @@ function ChatBubble({ message, isMine }) {
         }`}>
           {message.content}
         </div>
-        <span className="text-[10px] text-surface-400 px-1">{time}</span>
+        <div className={`flex items-center gap-1 px-1 ${isMine ? 'flex-row-reverse' : ''}`}>
+          <span className="text-[10px] text-surface-400">{time}</span>
+          {/* Read receipt — only on my sent messages */}
+          {isMine && (
+            <span className={`text-[10px] font-bold ${message.read ? 'text-brand-500' : 'text-surface-300'}`}>
+              {message.read ? '✓✓' : '✓'}
+            </span>
+          )}
+        </div>
       </div>
     </motion.div>
   );
@@ -128,7 +137,27 @@ function ChatWindow({ myId, otherId, otherProfile, onBack }) {
       setMsgCount(c => c + 1);
       markAsRead(myId, otherId).catch(() => {});
     });
-    return () => { channel.unsubscribe(); };
+
+    // Also subscribe to UPDATE events so read receipts update live
+    const readChannel = supabase
+      .channel(`read_receipts:${myId}:${otherId}`)
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'messages',
+        filter: `sender_id=eq.${myId}`,
+      }, (payload) => {
+        // Other person marked our message as read
+        if (payload.new?.read === true) {
+          setMessages(prev =>
+            prev.map(m => m.id === payload.new.id ? { ...m, read: true } : m)
+          );
+        }
+      })
+      .subscribe();
+
+    return () => {
+      channel.unsubscribe();
+      readChannel.unsubscribe();
+    };
   }, [myId, otherId]);
 
   // Auto-scroll
@@ -323,6 +352,24 @@ export default function MessagesPage() {
       .finally(() => setConvosLoading(false));
   }, [myId]);
 
+  // Realtime: refresh convo list when any message is inserted (updates sidebar dots + previews)
+  useEffect(() => {
+    if (!myId) return;
+    const channel = supabase
+      .channel(`convo_list:${myId}`)
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'messages',
+        filter: `receiver_id=eq.${myId}`,
+      }, () => {
+        // Re-fetch convo list to update last message + unread dot
+        getConversations(myId)
+          .then(data => setConvos(data.map(c => ({ ...c, myId }))))
+          .catch(() => {});
+      })
+      .subscribe();
+    return () => { channel.unsubscribe(); };
+  }, [myId]);
+
   // When activeId changes, resolve the other person's profile if not already known
   useEffect(() => {
     if (!activeId) { setOtherProfile(null); return; }
@@ -342,9 +389,15 @@ export default function MessagesPage() {
       .catch(() => toast('Could not load user profile', 'error'));
   }, [activeId, convos]);
 
-  const openConvo = (otherId, profile = null) => {
+  const openConvo = (otherId, otherProf = null) => {
     setActiveId(otherId);
-    if (profile) setOtherProfile(profile);
+    if (otherProf) setOtherProfile(otherProf);
+    // Immediately clear unread dot in the sidebar list (optimistic update)
+    setConvos(prev => prev.map(c =>
+      c.other?.id === otherId
+        ? { ...c, lastMessage: { ...c.lastMessage, read: true } }
+        : c
+    ));
   };
 
   const closeConvo = () => {
