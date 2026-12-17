@@ -5,80 +5,56 @@ const makeOTP = () => String(Math.floor(1000 + Math.random() * 9000));
 
 // ─── Request / book a seat ────────────────────────────────────────────────────
 export async function requestBooking({ rideId, passengerId, seatsBooked = 1, offeredPrice }) {
-  // Fetch ride
+  if (!passengerId) throw new Error('Not signed in. Please sign in to book a ride.');
+
+  const otp = makeOTP();
+
+  // Use the book_ride SECURITY DEFINER RPC — bypasses all RLS
+  // Handles: duplicate deletion, seat decrement, OTP generation
+  const { data, error } = await supabase.rpc('book_ride', {
+    p_ride_id:      rideId,
+    p_passenger_id: passengerId,
+    p_seats:        seatsBooked,
+    p_otp:          otp,
+  });
+
+  if (error) {
+    // If RPC not deployed yet, fall back to direct insert
+    if (error.message?.includes('function') || error.code === '42883') {
+      return requestBookingDirect({ rideId, passengerId, seatsBooked, offeredPrice });
+    }
+    throw new Error(error.message || 'Booking failed. Please try again.');
+  }
+
+  const booking = typeof data === 'string' ? JSON.parse(data) : data;
+  return { booking, otp: booking?.otp ?? otp };
+}
+
+// ─── Fallback: direct insert (used when RPC not deployed) ────────────────────
+async function requestBookingDirect({ rideId, passengerId, seatsBooked, offeredPrice }) {
   const { data: ride, error: rideErr } = await supabase
     .from('rides')
     .select('price_per_seat, available_seats, preference, driver_id')
-    .eq('id', rideId)
-    .single();
+    .eq('id', rideId).single();
   if (rideErr) throw rideErr;
+  if (ride.available_seats < seatsBooked) throw new Error(`Only ${ride.available_seats} seat(s) available.`);
+  if (ride.driver_id === passengerId) throw new Error('You cannot book your own ride.');
 
-  if (ride.available_seats < seatsBooked)
-    throw new Error(`Only ${ride.available_seats} seat(s) available.`);
-  if (ride.driver_id === passengerId)
-    throw new Error('You cannot book your own ride.');
-
-  const isCounterOffer = offeredPrice && offeredPrice !== ride.price_per_seat;
-  const finalPrice     = offeredPrice ?? ride.price_per_seat;
-  const otp            = isCounterOffer ? null : makeOTP();
-
-  const bookingPayload = {
-    ride_id:              rideId,
-    passenger_id:         passengerId,
-    seats_booked:         seatsBooked,
-    total_amount:         finalPrice * seatsBooked,
-    original_price:       ride.price_per_seat,
-    offered_price:        isCounterOffer ? offeredPrice : null,
-    counter_offer_status: isCounterOffer ? 'pending' : 'none',
-    status:               isCounterOffer ? 'pending' : 'confirmed',
-    otp:                  otp,
-  };
-
-  // Use UPSERT — if booking already exists (duplicate), update it with new OTP
-  // onConflict targets the unique(ride_id, passenger_id) constraint
-  let booking = null;
-  const { data: upsertedBooking, error: upsertErr } = await supabase
+  const otp = makeOTP();
+  const { data: booking, error } = await supabase
     .from('bookings')
-    .upsert(bookingPayload, {
-      onConflict:        'ride_id,passenger_id',
-      ignoreDuplicates:  false,  // update existing row
-    })
-    .select()
-    .single();
+    .insert([{
+      ride_id: rideId, passenger_id: passengerId, seats_booked: seatsBooked,
+      total_amount: ride.price_per_seat * seatsBooked, original_price: ride.price_per_seat,
+      counter_offer_status: 'none', status: 'confirmed', otp,
+    }])
+    .select().single();
 
-  if (!upsertErr) {
-    booking = upsertedBooking;
-  } else {
-    // Upsert failed — try RPC fallback
-    console.warn('[booking] Upsert failed:', upsertErr.message);
-    const { data: rpcId, error: rpcErr } = await supabase.rpc('create_booking', {
-      p_ride_id:      rideId,
-      p_passenger_id: passengerId,
-      p_seats:        seatsBooked,
-      p_total_amount: finalPrice * seatsBooked,
-      p_otp:          otp ?? '',
-    });
-    if (rpcErr) {
-      throw new Error(
-        rpcErr.message?.includes('function')
-          ? 'Booking failed. Please run create_booking_rpc.sql in Supabase SQL Editor.'
-          : rpcErr.message || 'Booking failed. Please try again.'
-      );
-    }
-    const { data: fetchedBooking } = await supabase
-      .from('bookings').select('*').eq('id', rpcId).single();
-    booking = fetchedBooking;
-  }
+  if (error) throw new Error(error.message || 'Booking failed');
 
-  if (!booking) throw new Error('Booking failed. Please try again.');
-
-  // Reserve seats
-  if (!isCounterOffer) {
-    await supabase
-      .from('rides')
-      .update({ available_seats: ride.available_seats - seatsBooked })
-      .eq('id', rideId);
-  }
+  await supabase.from('rides')
+    .update({ available_seats: ride.available_seats - seatsBooked })
+    .eq('id', rideId);
 
   return { booking, otp };
 }
