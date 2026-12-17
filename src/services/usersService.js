@@ -39,7 +39,9 @@ export async function uploadAvatar(userId, file) {
 }
 
 // ─── Submit verification docs ─────────────────────────────────────────────────
-export async function submitVerification(userId, { college, enrollmentNo, collegeIdFile, selfieFile }) {
+// aiResult — the object returned by checkSelfieWithAI()
+// If AI passed → auto-approves. If suspicious/skipped → queues for admin.
+export async function submitVerification(userId, { college, enrollmentNo, collegeIdFile, selfieFile, aiResult = null }) {
   const { data: { session } } = await supabase.auth.getSession();
   const authUid = session?.user?.id ?? userId;
 
@@ -65,64 +67,50 @@ export async function submitVerification(userId, { college, enrollmentNo, colleg
   const collegeIdUrl = collegeIdFile ? await upload(collegeIdFile, 'college-ids') : null;
   const selfieUrl    = selfieFile    ? await upload(selfieFile, 'selfies')         : null;
 
-  const updates = {
-    college,
-    enrollment_no:       enrollmentNo,
-    verification_status: 'pending',
-    ...(collegeIdUrl && { college_id_url: collegeIdUrl }),
-    ...(selfieUrl    && { selfie_url:     selfieUrl    }),
-  };
+  const aiStatus = aiResult?.status ?? 'skipped';
+  const aiDetail = aiResult?.detail ?? '';
 
-  // Get the profile's phone to use as reliable lookup key
-  // Try all strategies — phone lookup is most reliable
-  const { data: profileRow } = await supabase
-    .from('profiles')
-    .select('id, phone, auth_id')
-    .or(`id.eq.${userId},auth_id.eq.${authUid},id.eq.${authUid}`)
-    .maybeSingle();
-
-  if (profileRow) {
-    // Update by stable profile id
-    const { data, error } = await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('id', profileRow.id)
-      .select()
-      .maybeSingle();
-    if (!error && data) return data;
-  }
-
-  // Last resort: try each uid directly
-  for (const id of [userId, authUid].filter(Boolean)) {
-    const { data, error } = await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('id', id)
-      .select()
-      .maybeSingle();
-    if (!error && data) return data;
-
-    const { data: data2, error: error2 } = await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('auth_id', id)
-      .select()
-      .maybeSingle();
-    if (!error2 && data2) return data2;
-  }
-
-  // If all fail, the RLS policy is blocking — use an RPC that bypasses it
-  const { data: rpcData, error: rpcErr } = await supabase.rpc('user_submit_verification', {
-    p_user_id:           userId || authUid,
-    p_auth_uid:          authUid,
-    p_college:           college,
-    p_enrollment_no:     enrollmentNo || '',
-    p_college_id_url:    collegeIdUrl || '',
-    p_selfie_url:        selfieUrl    || '',
+  // Use the AI-aware RPC — auto-approves when AI passes, queues otherwise
+  const { data: rpcData, error: rpcErr } = await supabase.rpc('submit_verification_with_ai', {
+    p_user_id:        userId || authUid,
+    p_auth_uid:       authUid,
+    p_college:        college,
+    p_enrollment_no:  enrollmentNo  || '',
+    p_college_id_url: collegeIdUrl  || '',
+    p_selfie_url:     selfieUrl     || '',
+    p_ai_status:      aiStatus,
+    p_ai_detail:      aiDetail,
   });
 
-  if (!rpcErr && rpcData) return rpcData;
+  if (!rpcErr && rpcData) return typeof rpcData === 'string' ? JSON.parse(rpcData) : rpcData;
 
+  // RPC not deployed yet — fall back to old direct update
+  if (rpcErr?.code === '42883' || rpcErr?.message?.includes('function')) {
+    const updates = {
+      college,
+      enrollment_no:       enrollmentNo,
+      verification_status: aiStatus === 'passed' ? 'approved' : 'pending',
+      is_verified:         aiStatus === 'passed',
+      verified_at:         aiStatus === 'passed' ? new Date().toISOString() : null,
+      ...(collegeIdUrl && { college_id_url: collegeIdUrl }),
+      ...(selfieUrl    && { selfie_url:     selfieUrl    }),
+    };
+
+    // Try by profile id
+    const { data: profileRow } = await supabase
+      .from('profiles').select('id, auth_id')
+      .or(`id.eq.${userId},auth_id.eq.${authUid},id.eq.${authUid}`)
+      .maybeSingle();
+
+    if (profileRow) {
+      const { data, error } = await supabase.from('profiles').update(updates).eq('id', profileRow.id).select().maybeSingle();
+      if (!error && data) return data;
+    }
+
+    throw new Error('Could not update profile. Run auto_verify_rpc.sql in Supabase SQL Editor first.');
+  }
+
+  if (rpcErr) throw new Error(rpcErr.message || 'Verification submission failed.');
   throw new Error('Could not update profile. Please try again.');
 }
 

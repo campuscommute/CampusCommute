@@ -4,6 +4,7 @@ import {
   GraduationCap, Loader, Lock, Shield, Upload, X
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Button from '../components/ui/Button';
 import { useToast } from '../components/ui/Toast';
 import { supabase } from '../lib/supabase';
@@ -223,7 +224,7 @@ function StepSelfie({ onNext, loading, idImageUrl }) {
     }
   };
 
-  const isBlocked = aiResult?.status === 'failed';
+  const isBlocked = aiResult?.status === 'failed' || aiResult?.status === 'suspicious';
 
   return (
     <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }}
@@ -280,8 +281,9 @@ function StepSelfie({ onNext, loading, idImageUrl }) {
 
       {aiResult?.status === 'suspicious' && (
         <div className="mt-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+          <p className="text-xs font-bold text-amber-700 mb-1">Image flagged — please retake</p>
           <p className="text-xs text-amber-700 leading-relaxed">
-            Your image was flagged. You can still submit — an admin will manually review your documents and may take longer.
+            {aiResult.detail} Tap "Take Selfie" or "Upload" above to try again with a clearer photo.
           </p>
         </div>
       )}
@@ -290,14 +292,19 @@ function StepSelfie({ onNext, loading, idImageUrl }) {
         disabled={!selfieFile || isBlocked || checking}
         loading={loading}
         onClick={() => onNext({ selfieFile, aiResult })}>
-        {isBlocked ? 'Please Retake Selfie' : 'Submit for Review'}
+        {aiResult?.status === 'failed'     ? 'Please Retake Selfie' :
+         aiResult?.status === 'suspicious' ? 'Please Retake Selfie' :
+         aiResult?.status === 'passed'     ? 'Submit — Verified ✓'  :
+         'Submit for Review'}
       </Button>
     </motion.div>
   );
 }
 
-// ─── Step 3: Review pending ───────────────────────────────────────────────────
+// ─── Step 3: Result ───────────────────────────────────────────────────────────
 function StepReview({ aiStatus, profile }) {
+  const navigate    = useNavigate();
+  const isApproved  = aiStatus === 'passed';
   const isSuspicious = aiStatus === 'suspicious';
 
   return (
@@ -306,68 +313,93 @@ function StepReview({ aiStatus, profile }) {
       className="text-center">
       <div className="flex justify-center mb-6">
         <div className="relative">
-          <motion.div className="w-24 h-24 rounded-3xl bg-brand-50 flex items-center justify-center"
-            animate={{ rotate: [0, 5, -5, 0] }} transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}>
-            <GraduationCap size={44} className="text-brand-600" />
+          <motion.div
+            className={`w-24 h-24 rounded-3xl flex items-center justify-center ${isApproved ? 'bg-green-50' : 'bg-brand-50'}`}
+            animate={isApproved ? { scale: [1, 1.05, 1] } : { rotate: [0, 5, -5, 0] }}
+            transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}>
+            {isApproved
+              ? <CheckCircle size={48} className="text-green-500" />
+              : <GraduationCap size={44} className="text-brand-600" />
+            }
           </motion.div>
           <motion.div
             className={`absolute -top-1 -right-1 w-8 h-8 rounded-full border-2 border-white flex items-center justify-center shadow-sm
-              ${isSuspicious ? 'bg-amber-500' : 'bg-amber-400'}`}
+              ${isApproved ? 'bg-green-500' : isSuspicious ? 'bg-amber-500' : 'bg-amber-400'}`}
             animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}>
-            <Clock size={14} className="text-white" />
+            {isApproved
+              ? <CheckCircle size={14} className="text-white" />
+              : <Clock size={14} className="text-white" />
+            }
           </motion.div>
         </div>
       </div>
 
       <h2 className="text-2xl font-black text-surface-950 mb-2">
-        {isSuspicious ? 'Under Manual Review' : 'Verification Submitted'}
+        {isApproved ? 'You\'re Verified! 🎉' : isSuspicious ? 'Under Manual Review' : 'Verification Submitted'}
       </h2>
       <p className="text-surface-500 mb-6 max-w-xs mx-auto leading-relaxed text-sm">
-        {isSuspicious
-          ? 'Your selfie was flagged by AI. An admin will manually review your college ID and selfie.'
-          : 'We\'ll review your college ID and selfie. This usually takes under 30 minutes.'}
+        {isApproved
+          ? 'AI confirmed your identity. Your account is now fully verified — you can book and offer rides.'
+          : isSuspicious
+          ? 'Your selfie was flagged by AI. An admin will manually review your documents shortly.'
+          : 'We\'ll review your documents. This usually takes under 30 minutes.'}
       </p>
 
-      {/* Lock notice */}
-      <div className="bg-surface-50 border border-surface-100 rounded-2xl p-4 mb-5 flex items-start gap-3 text-left">
-        <Lock size={16} className="text-surface-400 flex-shrink-0 mt-0.5" />
-        <p className="text-xs text-surface-500 leading-relaxed">
-          Your verification is now under review and cannot be resubmitted. If there's an issue, please contact support.
-        </p>
-      </div>
-
-      {profile?.gender === 'female' && (
-        <div className="bg-pink-50 border border-pink-100 rounded-2xl p-3.5 mb-4 text-left">
-          <p className="text-xs font-bold text-pink-700 mb-0.5">Women-only rides eligibility</p>
-          <p className="text-xs text-pink-600 leading-relaxed">
-            Your gender is registered as Female. Once verified, you can book and offer women-only rides.
-          </p>
-        </div>
-      )}
-
-      <div className="bg-surface-50 rounded-2xl p-5 text-left mb-4 border border-surface-100">
+      {/* Status steps */}
+      <div className="bg-surface-50 rounded-2xl p-5 text-left mb-5 border border-surface-100">
         {[
-          { label: 'Documents received',          done: true  },
-          { label: 'AI image analysis',           done: true,  suspicious: isSuspicious },
-          { label: 'Admin review in progress',    done: false, active: true },
-          { label: 'Account verified',            done: false },
+          { label: 'Documents received',       done: true                },
+          { label: 'AI image analysis',         done: true, suspicious: isSuspicious, approved: isApproved },
+          { label: isApproved ? 'Auto-approved by AI' : 'Admin review', done: isApproved, active: !isApproved },
+          { label: 'Account verified',          done: isApproved         },
         ].map((s, i) => (
           <div key={i} className="flex items-center gap-3 py-2">
             <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
-              s.done && s.suspicious ? 'bg-amber-400' : s.done ? 'bg-green-500' : s.active ? 'bg-amber-400 animate-pulse' : 'bg-surface-200'
+              s.approved ? 'bg-green-500' :
+              s.done && s.suspicious ? 'bg-amber-400' :
+              s.done ? 'bg-green-500' :
+              s.active ? 'bg-amber-400 animate-pulse' : 'bg-surface-200'
             }`}>
-              {s.done
-                ? s.suspicious ? <AlertTriangle size={10} className="text-white" /> : <CheckCircle size={12} className="text-white" />
+              {s.approved || (s.done && !s.suspicious)
+                ? <CheckCircle size={12} className="text-white" />
+                : s.done && s.suspicious
+                ? <AlertTriangle size={10} className="text-white" />
                 : <div className="w-2 h-2 rounded-full bg-white" />}
             </div>
             <span className={`text-sm font-medium ${
-              s.done && s.suspicious ? 'text-amber-600' : s.done ? 'text-surface-700' : s.active ? 'text-amber-600' : 'text-surface-400'}`}>
+              s.approved ? 'text-green-700' :
+              s.done && s.suspicious ? 'text-amber-600' :
+              s.done ? 'text-surface-700' :
+              s.active ? 'text-amber-600' : 'text-surface-400'}`}>
               {s.label}
             </span>
           </div>
         ))}
       </div>
-      <p className="text-xs text-surface-400">You'll be notified once your verification is complete.</p>
+
+      {isApproved && (
+        <Button fullWidth onClick={() => navigate('/find-ride')} icon={<CheckCircle size={16} />}>
+          Start using UniCommute
+        </Button>
+      )}
+      {!isApproved && (
+        <>
+          <div className="bg-surface-50 border border-surface-100 rounded-2xl p-4 mb-4 flex items-start gap-3 text-left">
+            <Lock size={16} className="text-surface-400 flex-shrink-0 mt-0.5" />
+            <p className="text-xs text-surface-500 leading-relaxed">
+              Verification is locked while under review. Contact support if you need help.
+            </p>
+          </div>
+          {profile?.gender === 'female' && (
+            <div className="bg-pink-50 border border-pink-100 rounded-2xl p-3.5 text-left">
+              <p className="text-xs font-bold text-pink-700 mb-0.5">Women-only rides eligibility</p>
+              <p className="text-xs text-pink-600 leading-relaxed">
+                Once verified, you can book and offer women-only rides.
+              </p>
+            </div>
+          )}
+        </>
+      )}
     </motion.div>
   );
 }
@@ -394,24 +426,24 @@ export default function VerificationPage() {
       <div className="min-h-screen bg-surface-50 flex flex-col items-center pt-20 pb-28 px-4">
         <div className="w-full max-w-md mt-8">
           <div className="bg-white rounded-3xl p-8 card-shadow border border-surface-100 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-green-50 flex items-center justify-center mx-auto mb-4">
+            <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 ${verificationStatus === 'approved' ? 'bg-green-50' : 'bg-brand-50'}`}>
               {verificationStatus === 'approved'
                 ? <CheckCircle size={32} className="text-green-500" />
                 : <Lock size={32} className="text-brand-500" />
               }
             </div>
             <h2 className="text-2xl font-black text-surface-950 mb-2">
-              {verificationStatus === 'approved' ? 'Verified Student' : 'Verification Under Review'}
+              {verificationStatus === 'approved' ? '✅ Verified Student' : 'Verification Under Review'}
             </h2>
             <p className="text-surface-500 text-sm leading-relaxed">
               {verificationStatus === 'approved'
-                ? 'Your college ID and selfie have been verified. You have full access to all features.'
+                ? 'Your identity has been verified. You have full access to all UniCommute features.'
                 : 'Your documents have been submitted and are being reviewed. This usually takes under 30 minutes.'}
             </p>
             {verificationStatus === 'pending' && (
               <div className="mt-5 bg-surface-50 border border-surface-100 rounded-2xl p-3.5 flex items-center gap-2.5">
                 <Lock size={14} className="text-surface-400 flex-shrink-0" />
-                <p className="text-xs text-surface-500">
+                <p className="text-xs text-surface-500 text-left">
                   Verification is locked while under review. Contact support if you need help.
                 </p>
               </div>
@@ -452,21 +484,29 @@ export default function VerificationPage() {
     try {
       const profileId = profile?.id ?? user.id;
 
+      // Save AI result to profile columns first
       if (aiResult && aiResult.status !== 'skipped') {
         await saveAICheckResult(profileId, aiResult);
-        setAiStatus(aiResult.status);
       }
+      setAiStatus(aiResult?.status ?? 'skipped');
 
-      await submitVerification(profileId, {
+      // submitVerification now receives aiResult and auto-approves when passed
+      const updated = await submitVerification(profileId, {
         college:       verificationData.college,
         enrollmentNo:  verificationData.enroll,
         collegeIdFile: verificationData.idFile,
         selfieFile,
+        aiResult,
       });
 
       await refreshProfile();
       setStep(2);
-      toast('Documents submitted!', 'success');
+
+      if (aiResult?.status === 'passed') {
+        toast('✅ Identity verified automatically!', 'success');
+      } else {
+        toast('Documents submitted for review', 'success');
+      }
     } catch (err) {
       toast(err.message || 'Submission failed. Please try again.', 'error');
     } finally {

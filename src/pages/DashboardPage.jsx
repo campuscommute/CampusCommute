@@ -56,49 +56,66 @@ function UpcomingRideCard({ booking }) {
       transition={{ delay: 0.2, type: 'spring', stiffness: 300, damping: 24 }}
       className="bg-gradient-to-br from-brand-600 to-brand-700 rounded-3xl p-5 text-white relative overflow-hidden"
     >
-      <div className="absolute top-0 right-0 w-40 h-40 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/2" />
-      <div className="absolute bottom-0 left-0 w-24 h-24 bg-white/5 rounded-full translate-y-1/2 -translate-x-1/2" />
+      {/* Decorative circles */}
+      <div className="absolute top-0 right-0 w-40 h-40 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" />
+      <div className="absolute bottom-0 left-0 w-24 h-24 bg-white/5 rounded-full translate-y-1/2 -translate-x-1/2 pointer-events-none" />
 
       <div className="relative">
+        {/* Top row: badge + date */}
         <div className="flex items-center justify-between mb-4">
           <Badge className="bg-white/20 text-white border-0 text-xs">Upcoming</Badge>
           <div className="flex items-center gap-1.5 text-white/80 text-xs font-medium">
             <Calendar size={12} />
             <span>{date}</span>
+            {ride?.time && (
+              <>
+                <span className="text-white/40">·</span>
+                <span>{ride.time}</span>
+              </>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-3 mb-4">
-          <div className="flex flex-col items-center gap-1">
+        {/* Route */}
+        <div className="flex items-start gap-3 mb-4">
+          {/* Dot-line-dot */}
+          <div className="flex flex-col items-center pt-1 flex-shrink-0">
             <div className="w-2.5 h-2.5 rounded-full bg-green-400 border-2 border-white/40" />
-            <div className="w-0.5 h-8 bg-white/30" />
+            <div className="w-0.5 h-6 bg-white/30 my-1" />
             <div className="w-2.5 h-2.5 rounded-full bg-white/60 border-2 border-white/40" />
           </div>
-          <div className="flex flex-col justify-between h-14">
+
+          {/* Labels */}
+          <div className="flex-1 min-w-0 flex flex-col gap-2">
             <div>
-              <p className="text-white/70 text-xs">From</p>
-              <p className="font-bold text-white">{from}</p>
+              <p className="text-white/60 text-[11px] font-medium uppercase tracking-wide">From</p>
+              <p className="font-bold text-white text-sm leading-tight truncate">{from}</p>
             </div>
             <div>
-              <p className="text-white/70 text-xs">To</p>
-              <p className="font-bold text-white">{to}</p>
+              <p className="text-white/60 text-[11px] font-medium uppercase tracking-wide">To</p>
+              <p className="font-bold text-white text-sm leading-tight truncate">{to}</p>
             </div>
           </div>
-          <div className="ml-auto text-right">
-            <p className="text-2xl font-black text-white">₹{price}</p>
-            <p className="text-white/60 text-xs">{ride?.time ?? '—'}</p>
+
+          {/* Price */}
+          <div className="flex-shrink-0 text-right pl-2">
+            <p className="text-2xl font-black text-white leading-none">₹{price}</p>
+            <p className="text-white/60 text-xs mt-0.5">total</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        {/* Driver row */}
+        <div className="flex items-center gap-2.5 pt-3 border-t border-white/15">
           <Avatar name={driver?.name} size="sm" verified={driver?.is_verified ?? driver?.verified} />
-          <span className="text-white/80 text-sm font-medium flex-1">{driver?.name ?? 'Driver'}</span>
+          <span className="text-white/80 text-sm font-medium flex-1 truncate min-w-0">
+            {driver?.name ?? 'Driver'}
+          </span>
           <Button
             size="xs"
-            className="bg-white text-brand-700 hover:bg-white/90 border-0 font-bold"
+            className="bg-white/20 hover:bg-white/30 text-white border-0 font-bold flex-shrink-0 backdrop-blur-sm"
             onClick={() => navigate('/my-rides')}
           >
-            View Ride
+            View →
           </Button>
         </div>
       </div>
