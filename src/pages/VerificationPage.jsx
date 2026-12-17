@@ -224,7 +224,7 @@ function StepSelfie({ onNext, loading, idImageUrl }) {
     }
   };
 
-  const isBlocked = aiResult?.status === 'failed' || aiResult?.status === 'suspicious';
+  const isBlocked = aiResult?.status === 'failed';
 
   return (
     <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }}
@@ -251,9 +251,9 @@ function StepSelfie({ onNext, loading, idImageUrl }) {
           className="flex items-center gap-2.5 mt-3 p-3.5 rounded-2xl bg-brand-50 border border-brand-100">
           <Loader size={15} className="text-brand-500 animate-spin flex-shrink-0" />
           <div>
-            <p className="text-xs font-bold text-brand-700">Analysing image with AI…</p>
+            <p className="text-xs font-bold text-brand-700">Scanning with AI…</p>
             <p className="text-xs text-brand-500 mt-0.5">
-              {idImageUrl ? 'Checking face, authenticity, and matching with ID photo' : 'Checking face authenticity'}
+              Detecting AI-generated images, deepfakes, and synthetic faces
             </p>
           </div>
         </motion.div>
@@ -281,9 +281,9 @@ function StepSelfie({ onNext, loading, idImageUrl }) {
 
       {aiResult?.status === 'suspicious' && (
         <div className="mt-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
-          <p className="text-xs font-bold text-amber-700 mb-1">Image flagged — please retake</p>
+          <p className="text-xs font-bold text-amber-700 mb-1">⚠️ AI flagged your image</p>
           <p className="text-xs text-amber-700 leading-relaxed">
-            {aiResult.detail} Tap "Take Selfie" or "Upload" above to try again with a clearer photo.
+            {aiResult.detail} You can still submit — an admin will manually review. If your photo is real, retaking in better lighting often helps.
           </p>
         </div>
       )}
@@ -293,7 +293,7 @@ function StepSelfie({ onNext, loading, idImageUrl }) {
         loading={loading}
         onClick={() => onNext({ selfieFile, aiResult })}>
         {aiResult?.status === 'failed'     ? 'Please Retake Selfie' :
-         aiResult?.status === 'suspicious' ? 'Please Retake Selfie' :
+         aiResult?.status === 'suspicious' ? 'Submit for Manual Review' :
          aiResult?.status === 'passed'     ? 'Submit — Verified ✓'  :
          'Submit for Review'}
       </Button>
