@@ -102,7 +102,12 @@ export default function ShareLocationSheet({ open, onClose, rideId, bookingId, o
       setTracking(true);
       toast('Live location sharing started!', 'success');
     } catch (err) {
-      toast(err.message || 'Could not start tracking', 'error');
+      // If tracking_sessions table doesn't exist, degrade gracefully
+      if (err.message?.includes('tracking_sessions') || err.message?.includes('schema cache')) {
+        toast('Live tracking not set up yet. Run live_tracking.sql in Supabase SQL Editor.', 'info', 6000);
+      } else {
+        toast(err.message || 'Could not start tracking', 'error');
+      }
     } finally {
       setLoading(false);
     }
