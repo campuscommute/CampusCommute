@@ -34,45 +34,23 @@ export async function requestBooking({ rideId, passengerId, seatsBooked = 1, off
     otp:                  otp,
   };
 
-  // Try direct insert first
+  // Use UPSERT — if booking already exists (duplicate), update it with new OTP
+  // onConflict targets the unique(ride_id, passenger_id) constraint
   let booking = null;
-  const { data: directBooking, error: directErr } = await supabase
+  const { data: upsertedBooking, error: upsertErr } = await supabase
     .from('bookings')
-    .insert([bookingPayload])
+    .upsert(bookingPayload, {
+      onConflict:        'ride_id,passenger_id',
+      ignoreDuplicates:  false,  // update existing row
+    })
     .select()
     .single();
 
-  if (!directErr) {
-    booking = directBooking;
-  } else if (directErr.message?.includes('duplicate key') || directErr.code === '23505') {
-    // A booking already exists for this ride+passenger
-    // Try to fetch the existing one and return it (so user gets their OTP)
-    const { data: existingBooking } = await supabase
-      .from('bookings')
-      .select('*')
-      .eq('ride_id', rideId)
-      .eq('passenger_id', passengerId)
-      .maybeSingle();
-
-    if (existingBooking) {
-      if (existingBooking.status === 'cancelled') {
-        // Was cancelled — update it to confirmed with new OTP
-        const newOtp = makeOTP();
-        const { data: updated } = await supabase
-          .from('bookings')
-          .update({ status: 'confirmed', otp: newOtp, otp_verified: false })
-          .eq('id', existingBooking.id)
-          .select().single();
-        return { booking: updated ?? existingBooking, otp: newOtp };
-      }
-      // Active booking exists — return it so user sees their OTP
-      return { booking: existingBooking, otp: existingBooking.otp };
-    }
-    // Can't read it (RLS) — tell user clearly
-    throw new Error('You have already booked this ride. Go to My Rides to see your OTP.');
+  if (!upsertErr) {
+    booking = upsertedBooking;
   } else {
-    // RLS blocking — use SECURITY DEFINER RPC as fallback
-    console.warn('[booking] Direct insert blocked by RLS, trying RPC:', directErr.message);
+    // Upsert failed — try RPC fallback
+    console.warn('[booking] Upsert failed:', upsertErr.message);
     const { data: rpcId, error: rpcErr } = await supabase.rpc('create_booking', {
       p_ride_id:      rideId,
       p_passenger_id: passengerId,
