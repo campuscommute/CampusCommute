@@ -60,6 +60,16 @@ async function requestBookingDirect({ rideId, passengerId, seatsBooked, offeredP
 }
 // ─── My bookings ──────────────────────────────────────────────────────────────
 export async function getMyBookings(passengerId, status) {
+  // Get session uid to also search by auth_id
+  const { data: { session } } = await supabase.auth.getSession();
+  const authUid = session?.user?.id;
+
+  // Build OR filter to find bookings by any matching ID
+  let filter = `passenger_id.eq.${passengerId}`;
+  if (authUid && authUid !== passengerId) {
+    filter += `,passenger_id.eq.${authUid}`;
+  }
+
   let query = supabase
     .from('bookings')
     .select(`
@@ -71,14 +81,14 @@ export async function getMyBookings(passengerId, status) {
         )
       )
     `)
-    .eq('passenger_id', passengerId)
+    .or(filter)
     .order('created_at', { ascending: false });
 
   if (status) query = query.eq('status', status);
 
   const { data, error } = await query;
   if (error) throw error;
-  return data;
+  return data ?? [];
 }
 
 // ─── Get single booking ───────────────────────────────────────────────────────
