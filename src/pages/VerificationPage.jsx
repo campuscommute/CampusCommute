@@ -3,9 +3,10 @@ import {
   AlertTriangle, Camera, CheckCircle, Clock,
   GraduationCap, Loader, Lock, Shield, Upload, X
 } from 'lucide-react';
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState } from 'react';
 import Button from '../components/ui/Button';
 import { useToast } from '../components/ui/Toast';
+import { supabase } from '../lib/supabase';
 import { submitVerification } from '../services/usersService';
 import { checkSelfieWithAI, saveAICheckResult } from '../services/aiVerificationService';
 import { useAuth } from '../context/AuthContext';
@@ -383,6 +384,7 @@ export default function VerificationPage() {
   const [step,             setStep]             = useState(0);
   const [submitting,       setSubmitting]        = useState(false);
   const [aiStatus,         setAiStatus]          = useState(null);
+  const [uploadedIdUrl,    setUploadedIdUrl]     = useState(null); // URL after Step 1 upload
   const [verificationData, setVerificationData]  = useState({
     idFile: null, idPreview: null, name: '', college: '', enroll: '', selfieFile: null,
   });
@@ -420,8 +422,27 @@ export default function VerificationPage() {
     );
   }
 
-  const handleStep1 = (data) => {
+  const handleStep1 = async (data) => {
     setVerificationData(prev => ({ ...prev, ...data, idPreview: data.preview }));
+    // Pre-upload the college ID so we have a URL for AI comparison on Step 2
+    if (data.idFile && user) {
+      try {
+        const authUid = user.id;
+        const ext  = data.idFile.name.split('.').pop();
+        const path = `college-ids/${authUid}-${Date.now()}.${ext}`;
+        const { error } = await supabase.storage
+          .from('campus-commute')
+          .upload(path, data.idFile, { upsert: true });
+        if (!error) {
+          const { data: urlData } = supabase.storage
+            .from('campus-commute')
+            .getPublicUrl(path);
+          setUploadedIdUrl(urlData.publicUrl);
+        }
+      } catch {
+        // Non-fatal — AI check will proceed without ID comparison
+      }
+    }
     setStep(1);
   };
 
@@ -453,8 +474,8 @@ export default function VerificationPage() {
     }
   };
 
-  // Get uploaded ID URL for face comparison (from profile or local preview)
-  const idImageUrl = profile?.college_id_url ?? null;
+  // Use the pre-uploaded ID URL for AI comparison (available after Step 1 upload)
+  const idImageUrl = uploadedIdUrl ?? profile?.college_id_url ?? null;
 
   return (
     <div className="min-h-screen bg-surface-50 flex flex-col items-center pt-20 pb-28 sm:pb-16 px-4">

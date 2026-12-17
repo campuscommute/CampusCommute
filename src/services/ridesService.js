@@ -253,7 +253,6 @@ export async function completeRide(rideId) {
   if (!data) throw new Error('Ride not found.');
 
   // Mark all active/confirmed bookings as completed
-  // Mark all active/confirmed bookings as completed
   await supabase
     .from('bookings')
     .update({ status: 'completed' })

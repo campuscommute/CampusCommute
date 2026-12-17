@@ -6,6 +6,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createRide } from '../services/ridesService';
+import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import Button from '../components/ui/Button';
 import LocationInput from '../components/ui/LocationInput';
@@ -64,21 +65,16 @@ export default function OfferRidePage() {
   useEffect(() => {
     const driverId = profile?.id ?? user?.id;
     if (!driverId) { setCheckingActive(false); return; }
-    import('../services/ridesService').then(({ default: _, ...mod }) => {
-      // We import supabase directly here to avoid circular deps
-      import('../lib/supabase').then(({ supabase }) => {
-        supabase.from('rides')
-          .select('id, status')
-          .eq('driver_id', driverId)
-          .eq('status', 'active')
-          .limit(1)
-          .then(({ data }) => {
-            setHasActiveRide((data?.length ?? 0) > 0);
-            setCheckingActive(false);
-          })
-          .catch(() => setCheckingActive(false));
-      });
-    });
+    supabase.from('rides')
+      .select('id, status')
+      .eq('driver_id', driverId)
+      .eq('status', 'active')
+      .limit(1)
+      .then(({ data }) => {
+        setHasActiveRide((data?.length ?? 0) > 0);
+        setCheckingActive(false);
+      })
+      .catch(() => setCheckingActive(false));
   }, [profile?.id, user?.id]);
 
   const [form, setForm] = useState({

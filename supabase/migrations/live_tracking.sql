@@ -43,9 +43,8 @@ create table if not exists public.tracking_pings (
 
 create index if not exists tracking_pings_session_idx on public.tracking_pings(session_id, created_at desc);
 
--- Auto-delete pings older than 1 hour (keep last hour only)
-create index if not exists tracking_pings_ttl_idx on public.tracking_pings(created_at)
-  where created_at < now() - interval '1 hour';
+-- Index for time-based cleanup queries (plain index — no volatile now() in predicate)
+create index if not exists tracking_pings_ttl_idx on public.tracking_pings(created_at);
 
 -- ── RLS ───────────────────────────────────────────────────────────────────────
 alter table public.tracking_sessions enable row level security;

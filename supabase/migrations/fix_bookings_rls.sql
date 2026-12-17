@@ -17,6 +17,7 @@ CREATE POLICY "bookings_insert_passenger"
     -- Or via auth_id bridge (returning user on new device)
     OR EXISTS (
       SELECT 1 FROM public.profiles
+      
       WHERE id = passenger_id
         AND auth_id = auth.uid()
     )

@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS public.banned_numbers (
 
 CREATE INDEX IF NOT EXISTS banned_numbers_phone_idx ON public.banned_numbers(phone);
 
-ALTER TABLE public.banned_numbers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.banned_numbers ENABLE ROW  LEVEL SECURITY;
 
 -- Only admins can read/write banned numbers
 DROP POLICY IF EXISTS "banned_admin_all" ON public.banned_numbers;

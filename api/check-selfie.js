@@ -1,13 +1,15 @@
 /**
  * Vercel Serverless Function: /api/check-selfie
  *
- * Uses Sightengine 'liveness' model for identity verification.
- * Detects: AI-generated faces, deepfakes, spoofs, printed photos, no face.
+ * Performs TWO checks:
+ * 1. Selfie: liveness check — detects AI-generated faces, deepfakes, spoofs
+ * 2. College ID: AI-generation check — ensures ID photo is real, not AI-generated
  *
- * Client sends: multipart/form-data with field 'media' (the image file)
- * Server adds: api credentials + liveness model, forwards to Sightengine
+ * Client sends multipart/form-data:
+ *   media     — the selfie file (required)
+ *   idUrl     — public URL of uploaded college ID (optional, for AI check)
  *
- * Vercel env vars (Secret type):
+ * Vercel env vars (Secret type, NO VITE_ prefix):
  *   SIGHTENGINE_API_USER   = 1930360367
  *   SIGHTENGINE_API_SECRET = sqBmC9Yxwb9UN9QBYRkJFvotezhR3eYa
  */
@@ -30,130 +32,163 @@ export default async function handler(req, res) {
 
   if (!API_USER || !API_SECRET) {
     return res.status(200).json({
-      status: 'skipped', faceDetected: null, isRealFace: null,
-      isAIGenerated: null, faceConfidence: null, livenessScore: null,
-      detail: 'AI keys not configured on server.',
+      status: 'skipped',
+      selfieStatus: 'skipped', idStatus: 'skipped',
+      detail: 'AI keys not configured. Add SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET to Vercel environment variables (Secret type).',
     });
   }
 
   try {
-    // Parse incoming multipart form
-    const { files } = await parseForm(req);
+    // Parse multipart form
+    const { fields, files } = await parseForm(req);
     const mediaFile = files.media?.[0] ?? files.media;
+    const idUrl     = fields.idUrl?.[0] ?? fields.idUrl ?? null;
 
     if (!mediaFile) {
       return res.status(200).json({
-        status: 'failed', faceDetected: false, isRealFace: false,
-        isAIGenerated: false, faceConfidence: 0, livenessScore: null,
-        detail: 'No image file received.',
+        status: 'failed',
+        detail: 'No selfie image received.',
       });
     }
 
-    // Build form for Sightengine with liveness model
-    const form = new FormData();
-    const fileStream = fs.createReadStream(mediaFile.filepath ?? mediaFile.path);
-    const filename   = mediaFile.originalFilename ?? mediaFile.name ?? 'selfie.jpg';
-    form.append('media',      fileStream, filename);
-    form.append('models',     'liveness');
-    form.append('api_user',   API_USER);
-    form.append('api_secret', API_SECRET);
-
-    const response = await fetch('https://api.sightengine.com/1.0/check.json', {
-      method:  'POST',
-      headers: form.getHeaders(),
-      body:    form,
-    });
+    // ── CHECK 1: Selfie liveness ──────────────────────────────────────────────
+    const selfieResult = await checkLiveness(mediaFile, API_USER, API_SECRET);
 
     // Clean up temp file
     try { fs.unlinkSync(mediaFile.filepath ?? mediaFile.path); } catch {}
 
-    const raw = await response.text();
-    console.log('[check-selfie] Response:', raw.slice(0, 400));
-
-    if (!response.ok) {
+    // If selfie hard-fails (no face, invalid), return immediately
+    if (selfieResult.status === 'failed') {
       return res.status(200).json({
-        status: 'skipped', faceDetected: null, isRealFace: null,
-        isAIGenerated: null, faceConfidence: null, livenessScore: null,
-        detail: `Sightengine error ${response.status}.`,
+        status: 'failed',
+        selfieStatus: 'failed',
+        idStatus: 'skipped',
+        ...selfieResult,
       });
     }
 
-    let data;
-    try { data = JSON.parse(raw); }
-    catch {
-      return res.status(200).json({
-        status: 'skipped', faceDetected: null, isRealFace: null,
-        isAIGenerated: null, faceConfidence: null, livenessScore: null,
-        detail: 'Could not parse AI response.',
-      });
+    // ── CHECK 2: College ID — AI-generation detection ─────────────────────────
+    let idResult = { status: 'skipped', detail: 'No ID photo provided for checking.' };
+    if (idUrl) {
+      idResult = await checkIdForAI(idUrl, API_USER, API_SECRET);
     }
 
-    if (data.status !== 'success') {
-      return res.status(200).json({
-        status: 'skipped', faceDetected: null, isRealFace: null,
-        isAIGenerated: null, faceConfidence: null, livenessScore: null,
-        detail: data.error?.message ?? 'AI API error.',
-      });
-    }
+    // ── Combine results ───────────────────────────────────────────────────────
+    let finalStatus = selfieResult.status;
+    let finalDetail = selfieResult.detail;
 
-    // Parse liveness result
-    const liveness        = data.liveness ?? {};
-    const livenessScore   = typeof liveness.score === 'number' ? liveness.score : null;
-    const rejectionReason = liveness.rejection_reason ?? '';
-
-    const faceDetected  = rejectionReason !== 'no_face';
-    const isAIGenerated = rejectionReason === 'ai_generated' || rejectionReason === 'deepfake';
-    const isSpoof       = rejectionReason === 'spoof' || rejectionReason === 'recapture';
-    const isLive        = livenessScore !== null && livenessScore >= 0.5 && rejectionReason === '';
-
-    let status = 'passed';
-    let detail = `Live selfie verified (score: ${livenessScore != null ? Math.round(livenessScore * 100) : '?'}%).`;
-
-    if (!faceDetected || rejectionReason === 'no_face') {
-      status = 'failed';
-      detail = 'No human face detected. Please take a clear selfie facing the camera in good lighting.';
-    } else if (rejectionReason === 'invalid_face') {
-      status = 'failed';
-      detail = 'Face is unclear or too far away. Move closer and ensure good lighting.';
-    } else if (rejectionReason === 'too_many_faces') {
-      status = 'failed';
-      detail = 'Multiple faces detected. Please take a selfie with only your face visible.';
-    } else if (isAIGenerated) {
-      status = 'suspicious';
-      detail = 'AI-generated or deepfake image detected. Please take a real live selfie with your phone camera.';
-    } else if (rejectionReason === 'inanimate_face') {
-      status = 'suspicious';
-      detail = 'Face appears to belong to artwork or an inanimate object, not a real person.';
-    } else if (isSpoof) {
-      status = 'suspicious';
-      detail = 'Possible spoofing attempt (printed photo or screen). Please take a fresh live selfie.';
-    } else if (!isLive && livenessScore !== null) {
-      status = 'suspicious';
-      detail = `Liveness score low (${Math.round(livenessScore * 100)}%). This may not be a live photo. Admin will review.`;
+    if (idResult.status === 'failed') {
+      finalStatus = 'failed';
+      finalDetail = `College ID check failed: ${idResult.detail}`;
+    } else if (idResult.status === 'suspicious') {
+      finalStatus = 'suspicious';
+      finalDetail = `${selfieResult.detail} | ID check: ${idResult.detail}`;
+    } else if (selfieResult.status === 'suspicious') {
+      finalDetail = selfieResult.detail;
+    } else if (selfieResult.status === 'passed' && (idResult.status === 'passed' || idResult.status === 'skipped')) {
+      finalStatus = 'passed';
+      finalDetail = `Selfie verified. ${idResult.status === 'passed' ? 'College ID appears genuine.' : ''}`.trim();
     }
 
     return res.status(200).json({
-      status,
-      faceDetected,
-      isRealFace:     isLive,
-      isAIGenerated,
-      faceConfidence: livenessScore,
-      livenessScore,
-      rejectionReason,
-      detail,
+      status: finalStatus,
+      faceDetected:    selfieResult.faceDetected,
+      isRealFace:      selfieResult.isRealFace,
+      isAIGenerated:   selfieResult.isAIGenerated || idResult.isAIGenerated,
+      faceConfidence:  selfieResult.livenessScore,
+      livenessScore:   selfieResult.livenessScore,
+      rejectionReason: selfieResult.rejectionReason,
+      selfieStatus:    selfieResult.status,
+      idStatus:        idResult.status,
+      idDetail:        idResult.detail,
+      detail:          finalDetail,
     });
 
   } catch (err) {
-    console.error('[check-selfie] Error:', err.message, err.stack);
+    console.error('[check-selfie] Error:', err.message);
     return res.status(200).json({
-      status: 'skipped', faceDetected: null, isRealFace: null,
-      isAIGenerated: null, faceConfidence: null, livenessScore: null,
+      status: 'skipped',
       detail: 'AI check could not complete. Verification will proceed manually.',
     });
   }
 }
 
-// Parse multipart form using formidable
+// ── Check selfie using liveness model ────────────────────────────────────────
+async function checkLiveness(mediaFile, apiUser, apiSecret) {
+  const form = new FormData();
+  form.append('media',      fs.createReadStream(mediaFile.filepath ?? mediaFile.path),
+                            mediaFile.originalFilename ?? 'selfie.jpg');
+  form.append('models',     'liveness');
+  form.append('api_user',   apiUser);
+  form.append('api_secret', apiSecret);
+
+  const response = await fetch('https://api.sightengine.com/1.0/check.json', {
+    method: 'POST', headers: form.getHeaders(), body: form,
+  });
+
+  const raw = await response.text();
+  console.log('[liveness]', raw.slice(0, 300));
+
+  if (!response.ok) return { status: 'skipped', faceDetected: null, isRealFace: null, isAIGenerated: null, livenessScore: null, rejectionReason: '', detail: `Sightengine error ${response.status}` };
+
+  let data;
+  try { data = JSON.parse(raw); } catch { return { status: 'skipped', faceDetected: null, isRealFace: null, isAIGenerated: null, livenessScore: null, rejectionReason: '', detail: 'Parse error' }; }
+
+  if (data.status !== 'success') return { status: 'skipped', faceDetected: null, isRealFace: null, isAIGenerated: null, livenessScore: null, rejectionReason: '', detail: data.error?.message ?? 'API error' };
+
+  const liveness        = data.liveness ?? {};
+  const livenessScore   = typeof liveness.score === 'number' ? liveness.score : null;
+  const rejectionReason = liveness.rejection_reason ?? '';
+  const faceDetected    = rejectionReason !== 'no_face' && rejectionReason !== 'invalid_face';
+  const isAIGenerated   = rejectionReason === 'ai_generated' || rejectionReason === 'deepfake';
+  const isLive          = livenessScore !== null && livenessScore >= 0.5 && rejectionReason === '';
+
+  if (!faceDetected || rejectionReason === 'no_face') return { status: 'failed', faceDetected: false, isRealFace: false, isAIGenerated: false, livenessScore, rejectionReason, detail: 'No human face detected. Take a clear selfie facing the camera.' };
+  if (rejectionReason === 'invalid_face') return { status: 'failed', faceDetected: false, isRealFace: false, isAIGenerated: false, livenessScore, rejectionReason, detail: 'Face unclear or too far. Move closer in good lighting.' };
+  if (rejectionReason === 'too_many_faces') return { status: 'failed', faceDetected: true, isRealFace: false, isAIGenerated: false, livenessScore, rejectionReason, detail: 'Multiple faces detected. Only your face should be visible.' };
+  if (isAIGenerated) return { status: 'suspicious', faceDetected: true, isRealFace: false, isAIGenerated: true, livenessScore, rejectionReason, detail: 'AI-generated or deepfake face detected. Take a real live selfie.' };
+  if (rejectionReason === 'spoof' || rejectionReason === 'recapture') return { status: 'suspicious', faceDetected: true, isRealFace: false, isAIGenerated: false, livenessScore, rejectionReason, detail: 'Spoofing attempt detected. Take a fresh live selfie.' };
+  if (!isLive && livenessScore !== null) return { status: 'suspicious', faceDetected: true, isRealFace: false, isAIGenerated: false, livenessScore, rejectionReason, detail: `Low liveness (${Math.round(livenessScore * 100)}%). This may not be a live photo.` };
+
+  return { status: 'passed', faceDetected: true, isRealFace: true, isAIGenerated: false, livenessScore, rejectionReason: '', detail: `Live selfie verified (${Math.round(livenessScore * 100)}% liveness).` };
+}
+
+// ── Check college ID photo for AI-generation using genai model ───────────────
+async function checkIdForAI(idUrl, apiUser, apiSecret) {
+  try {
+    const params = new URLSearchParams({
+      url:        idUrl,
+      models:     'genai',
+      api_user:   apiUser,
+      api_secret: apiSecret,
+    });
+
+    const response = await fetch(`https://api.sightengine.com/1.0/check.json?${params}`);
+    const raw = await response.text();
+    console.log('[id-check]', raw.slice(0, 300));
+
+    if (!response.ok) return { status: 'skipped', isAIGenerated: false, detail: 'ID check service unavailable.' };
+
+    let data;
+    try { data = JSON.parse(raw); } catch { return { status: 'skipped', isAIGenerated: false, detail: 'ID check parse error.' }; }
+
+    if (data.status !== 'success') return { status: 'skipped', isAIGenerated: false, detail: data.error?.message ?? 'ID check API error.' };
+
+    const aiScore       = data.type?.ai_generated ?? 0;
+    const isAIGenerated = aiScore > 0.5;
+
+    if (isAIGenerated) {
+      return { status: 'suspicious', isAIGenerated: true, detail: `College ID appears AI-generated (${Math.round(aiScore * 100)}% confidence). Upload a photo of your real physical ID.` };
+    }
+
+    return { status: 'passed', isAIGenerated: false, detail: `College ID appears genuine (AI score: ${Math.round(aiScore * 100)}%).` };
+
+  } catch (err) {
+    return { status: 'skipped', isAIGenerated: false, detail: 'ID check failed: ' + err.message };
+  }
+}
+
+// ── Parse multipart form ──────────────────────────────────────────────────────
 function parseForm(req) {
   return new Promise((resolve, reject) => {
     const form = new IncomingForm({ keepExtensions: true, maxFileSize: 10 * 1024 * 1024 });

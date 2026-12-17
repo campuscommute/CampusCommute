@@ -13,14 +13,10 @@ export async function checkSelfieWithAI(selfieFile, idImageUrl = null) {
   try {
     const form = new FormData();
     form.append('media', selfieFile, selfieFile.name);
-    form.append('models', 'properties,genai');
+    // Pass ID URL as a form field (server reads it from fields.idUrl)
+    if (idImageUrl) form.append('idUrl', idImageUrl);
 
-    // Pass ID image URL as query param for face comparison
-    const url = idImageUrl
-      ? `/api/check-selfie?idUrl=${encodeURIComponent(idImageUrl)}`
-      : '/api/check-selfie';
-
-    const res = await fetch(url, { method: 'POST', body: form });
+    const res = await fetch('/api/check-selfie', { method: 'POST', body: form });
 
     if (!res.ok) {
       return skipped(`AI service unavailable (${res.status}). Verification will proceed manually.`);
