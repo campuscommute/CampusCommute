@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { ArrowRight, Calendar, Clock, Star, Users } from 'lucide-react';
+import { ArrowRight, Calendar, Clock, MapPin, Star, Users } from 'lucide-react';
 import Avatar from '../ui/Avatar';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
@@ -25,6 +25,13 @@ export default function RideCard({
   const driverRating = driver?.rating ?? ride.rating;
   const isVerified   = driver?.is_verified ?? driver?.verified ?? false;
   const isWomenOnly  = preference === 'women-only';
+
+  // Distance from search origin — attached by searchRides()
+  const distKm = ride._distanceKm;
+  const distLabel = distKm != null
+    ? distKm < 1 ? `${Math.round(distKm * 1000)} m away`
+                 : `${distKm.toFixed(1)} km away`
+    : null;
 
   return (
     <motion.div
@@ -88,6 +95,12 @@ export default function RideCard({
           <Users size={13} />
           <span>{seats} seats left</span>
         </div>
+        {distLabel && (
+          <div className="flex items-center gap-1 text-brand-600 text-xs font-semibold">
+            <MapPin size={12} />
+            <span>{distLabel}</span>
+          </div>
+        )}
         {driverRating && (
           <div className="flex items-center gap-1 text-amber-500 text-xs font-semibold ml-auto">
             <Star size={12} fill="currentColor" />

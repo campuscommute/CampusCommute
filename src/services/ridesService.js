@@ -1,8 +1,8 @@
 import { supabase } from '../lib/supabase';
 
 // ─── Haversine distance (km) between two lat/lng points ───────────────────────
-function haversineKm(lat1, lng1, lat2, lng2) {
-  const R  = 6371;
+export function haversineKm(lat1, lng1, lat2, lng2) {
+  const R    = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLng = ((lng2 - lng1) * Math.PI) / 180;
   const a =
@@ -13,19 +13,33 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// ─── Get user's current GPS position (Promise) ────────────────────────────────
+export function getUserLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) { resolve(null); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      ()    => resolve(null),
+      { timeout: 5000, maximumAge: 60000 }
+    );
+  });
+}
+
 // ─── Search rides ─────────────────────────────────────────────────────────────
 // Supports:
-//   - text search on from_label / to_label (fuzzy)
-//   - lat/lng based 10 km radius filter (applied client-side after fetch)
+//   - text search on from_label / to_label (fuzzy, even without coords)
+//   - lat/lng based radius filter + distance-sorted results
 //   - date, preference, sortBy filters
+//   - userLat/userLng — fallback for "Browse all" sorting by proximity
 export async function searchRides({
   from, to,
-  fromLat, fromLng,   // optional — enables radius filter on pickup point
-  toLat, toLng,       // optional — enables radius filter on destination
+  fromLat, fromLng,     // set when user picks a location from autocomplete
+  toLat, toLng,
   date,
   preference,
-  sortBy = 'time',
-  radiusKm = 10,
+  sortBy = 'distance',  // 'distance' | 'time' | 'price'
+  radiusKm = 15,
+  userLat, userLng,     // user's GPS — used for Browse All sorting
 } = {}) {
   let query = supabase
     .from('rides')
@@ -38,26 +52,27 @@ export async function searchRides({
     .eq('status', 'upcoming')
     .gt('available_seats', 0);
 
-  // Text filters only when no coordinates are given
-  if (from && !fromLat) query = query.ilike('from_label', `%${from}%`);
-  if (to   && !toLat)   query = query.ilike('to_label',   `%${to}%`);
+  // Text search — always apply when text is given (even alongside coords)
+  if (from) query = query.ilike('from_label', `%${from}%`);
+  if (to)   query = query.ilike('to_label',   `%${to}%`);
 
   if (preference) query = query.eq('preference', preference);
   if (date)       query = query.eq('date', date);
   else            query = query.gte('date', new Date().toISOString().split('T')[0]);
 
+  // DB-level sort only for price (distance sort is done client-side)
   if (sortBy === 'price') query = query.order('price_per_seat', { ascending: true });
-  else                    query = query.order('time', { ascending: true });
+  else                    query = query.order('date', { ascending: true }).order('time', { ascending: true });
 
   const { data, error } = await query;
   if (error) throw error;
 
   let results = data ?? [];
 
-  // ── Radius filter: only apply when coordinates are provided ──────────────
+  // ── Radius filter when coordinates are provided ───────────────────────────
   if (fromLat && fromLng) {
     results = results.filter(r => {
-      if (!r.from_lat || !r.from_lng) return true; // keep rides without coords
+      if (!r.from_lat || !r.from_lng) return true; // keep coord-less rides
       return haversineKm(fromLat, fromLng, r.from_lat, r.from_lng) <= radiusKm;
     });
   }
@@ -68,12 +83,40 @@ export async function searchRides({
     });
   }
 
+  // ── Attach distance from search origin (or user GPS) to every ride ────────
+  // Priority: fromLat/fromLng (search pickup) > userLat/userLng (device GPS)
+  const refLat = fromLat ?? userLat ?? null;
+  const refLng = fromLng ?? userLng ?? null;
+
+  results = results.map(r => {
+    if (refLat && refLng && r.from_lat && r.from_lng) {
+      return { ...r, _distanceKm: haversineKm(refLat, refLng, r.from_lat, r.from_lng) };
+    }
+    return { ...r, _distanceKm: null };
+  });
+
+  // ── Sort ──────────────────────────────────────────────────────────────────
+  if (sortBy === 'distance' || sortBy === 'time') {
+    results.sort((a, b) => {
+      // Rides with known distance always come before those without
+      if (a._distanceKm !== null && b._distanceKm === null) return -1;
+      if (a._distanceKm === null && b._distanceKm !== null) return  1;
+      if (a._distanceKm !== null && b._distanceKm !== null) {
+        const diff = a._distanceKm - b._distanceKm;
+        if (Math.abs(diff) > 0.5) return diff; // different enough — sort by distance
+      }
+      // Same distance bucket → sort by date then time
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.time ?? '').localeCompare(b.time ?? '');
+    });
+  }
+
   return results;
 }
 
 // ─── Women-only rides ─────────────────────────────────────────────────────────
-export async function searchWomenOnlyRides({ from, to, date, fromLat, fromLng, toLat, toLng } = {}) {
-  return searchRides({ from, to, date, fromLat, fromLng, toLat, toLng, preference: 'women-only' });
+export async function searchWomenOnlyRides({ from, to, date, fromLat, fromLng, toLat, toLng, userLat, userLng } = {}) {
+  return searchRides({ from, to, date, fromLat, fromLng, toLat, toLng, userLat, userLng, preference: 'women-only' });
 }
 
 // ─── Get single ride ──────────────────────────────────────────────────────────
