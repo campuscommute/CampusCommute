@@ -1001,65 +1001,61 @@ function SuspiciousPanel() {
   useEffect(() => { load(); }, []);
 
   const handleAction = async (id, action) => {
-    // Optimistically remove from list immediately — don't wait for server
+    // Remove from list immediately — optimistic update
     setUsers(prev => prev.filter(u => u.id !== id));
     try {
       if (action === 'clear') {
         await supabase.from('profiles')
-          .update({ ai_check_status: 'passed', ai_check_detail: 'Manually cleared by admin.' })
+          .update({ ai_check_status: 'passed', ai_check_detail: 'Cleared by admin.' })
           .eq('id', id);
-        toast('User cleared — flag removed', 'success');
+        toast('Flag cleared', 'success');
       } else if (action === 'approve') {
-        // Run both independently so one failure doesn't block the other
-        await Promise.allSettled([
-          reviewVerification(id, 'approve'),
-          supabase.from('profiles').update({ ai_check_status: 'passed' }).eq('id', id),
-        ]);
-        toast('User approved & verified!', 'success');
+        await supabase.from('profiles')
+          .update({
+            ai_check_status:     'passed',
+            verification_status: 'approved',
+            is_verified:         true,
+            verified_at:         new Date().toISOString(),
+          })
+          .eq('id', id);
+        toast('User approved & verified', 'success');
       } else if (action === 'reject') {
-        // Run both independently
-        await Promise.allSettled([
-          reviewVerification(id, 'reject'),
-          supabase.from('profiles').update({ ai_check_status: 'failed' }).eq('id', id),
-        ]);
+        await supabase.from('profiles')
+          .update({
+            ai_check_status:     'failed',
+            verification_status: 'rejected',
+            is_verified:         false,
+          })
+          .eq('id', id);
         toast('Verification rejected', 'error');
       }
     } catch (err) {
-      // Already removed from UI — just show error, don't re-add
       toast(err.message || 'Action failed', 'error');
+      // Re-load to restore accurate state
+      load();
     }
   };
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-5">
         <div>
           <h2 className="text-xl font-black text-surface-950 flex items-center gap-2">
             <Bot size={20} className="text-amber-500" />
             AI-Flagged Users
-            {users.length > 0 && <span className="text-sm font-semibold text-amber-600">({users.length})</span>}
+            {users.length > 0 && (
+              <span className="text-sm font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full">
+                {users.length} pending
+              </span>
+            )}
           </h2>
-          <p className="text-surface-400 text-sm mt-0.5">These users were flagged by AI during selfie verification. Review and approve or reject.</p>
+          <p className="text-surface-400 text-sm mt-0.5">
+            Selfies flagged as potentially AI-generated. Review documents and approve or reject.
+          </p>
         </div>
         <button onClick={load} className="flex items-center gap-1.5 text-xs text-surface-400 hover:text-brand-600 transition-colors font-semibold">
           <RefreshCw size={13} /> Refresh
         </button>
-      </div>
-
-      {/* How AI flagging works */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5">
-        <div className="flex items-start gap-3">
-          <Bot size={18} className="text-amber-600 mt-0.5 flex-shrink-0" />
-          <div>
-            <p className="font-semibold text-amber-800 text-sm">How AI detection works</p>
-            <p className="text-amber-700 text-xs mt-1 leading-relaxed">
-              When a user submits their selfie, our AI checks for: (1) a real face is present,
-              (2) the image is not AI-generated (Midjourney, DALL-E, etc.), (3) the face type
-              is real (not a drawing or printed photo). Users flagged here need manual review —
-              false positives are possible. View their documents before deciding.
-            </p>
-          </div>
-        </div>
       </div>
 
       {loading ? (
@@ -1069,12 +1065,6 @@ function SuspiciousPanel() {
           <CheckCircle size={40} className="text-green-400 mx-auto mb-3" />
           <p className="font-bold text-surface-700">No flagged users</p>
           <p className="text-surface-400 text-sm mt-1">All submitted selfies passed AI verification.</p>
-          <div className="mt-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-left">
-            <p className="text-xs font-bold text-amber-700 mb-1">Setup required</p>
-            <p className="text-xs text-amber-600 leading-relaxed">
-              To enable AI verification, run <code className="bg-amber-100 px-1 rounded font-mono">supabase/migrations/ai_verification.sql</code> in your Supabase SQL Editor. This adds the AI check columns to the profiles table.
-            </p>
-          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -1103,14 +1093,6 @@ function SuspiciousPanel() {
                   <Bot size={12} /> AI Detection Result
                 </p>
                 <p className="text-xs text-amber-600">{u.ai_check_detail ?? 'No detail available.'}</p>
-                <div className="flex gap-3 mt-2 text-[10px] text-amber-600 font-semibold">
-                  {u.ai_face_confidence != null && (
-                    <span>Face confidence: {Math.round(Number(u.ai_face_confidence) * 100)}%</span>
-                  )}
-                  {u.ai_is_ai_generated && (
-                    <span className="text-red-600">AI-generated image detected</span>
-                  )}
-                </div>
               </div>
 
               {/* Document links */}
