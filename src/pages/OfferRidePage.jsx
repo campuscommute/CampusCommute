@@ -112,6 +112,36 @@ export default function OfferRidePage() {
     if (!form.price) { toast('Please enter price per seat', 'error'); return; }
     if (!form.date)  { toast('Please select a date', 'error'); return; }
 
+    // ── Validate ride time is in the future ───────────────────────────────────
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+
+    // Parse the selected time (e.g. "6:00 PM") into hours/minutes
+    const timeMatch = form.time.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
+    if (timeMatch) {
+      let [, h, m, period] = timeMatch;
+      h = parseInt(h, 10);
+      m = parseInt(m, 10);
+      if (period.toUpperCase() === 'PM' && h !== 12) h += 12;
+      if (period.toUpperCase() === 'AM' && h === 12) h = 0;
+
+      // Build a Date from the selected date + time
+      const rideDateTime = new Date(`${form.date}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00`);
+
+      // Must be at least 15 minutes in the future
+      const minAllowed = new Date(now.getTime() + 15 * 60 * 1000);
+
+      if (rideDateTime < minAllowed) {
+        toast(
+          form.date === todayStr
+            ? `Ride time must be at least 15 minutes from now. Current time is ${now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`
+            : 'Please select a valid date and time.',
+          'error'
+        );
+        return;
+      }
+    }
+
     // Women-only guard — only female drivers can post this preference
     if (form.preference === 'women-only' && !isFemale) {
       toast('Only female drivers can offer Women Only rides', 'error');
@@ -252,7 +282,27 @@ export default function OfferRidePage() {
                     min={minDate}
                     max={maxDate}
                     value={form.date}
-                    onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
+                    onChange={e => {
+                      const newDate = e.target.value;
+                      setForm(f => {
+                        // If switching to today, reset time to next valid slot
+                        const todayStr = new Date().toISOString().split('T')[0];
+                        if (newDate === todayStr) {
+                          const nowMin = new Date().getHours() * 60 + new Date().getMinutes() + 15;
+                          const firstValid = TIME_OPTIONS.find(t => {
+                            const match = t.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
+                            if (!match) return false;
+                            let [, h, m, period] = match;
+                            h = parseInt(h, 10); m = parseInt(m, 10);
+                            if (period.toUpperCase() === 'PM' && h !== 12) h += 12;
+                            if (period.toUpperCase() === 'AM' && h === 12) h = 0;
+                            return h * 60 + m > nowMin;
+                          });
+                          return { ...f, date: newDate, time: firstValid ?? f.time };
+                        }
+                        return { ...f, date: newDate };
+                      });
+                    }}
                     className={`${inputClass} pl-9 cursor-pointer`}
                   />
                 </div>
@@ -275,7 +325,20 @@ export default function OfferRidePage() {
                       value={form.time}
                       onChange={set('time')}
                     >
-                      {TIME_OPTIONS.map(t => <option key={t}>{t}</option>)}
+                      {TIME_OPTIONS.filter(t => {
+                        // On today — only show times at least 15 mins from now
+                        const todayStr = new Date().toISOString().split('T')[0];
+                        if (form.date !== todayStr) return true;
+                        const match = t.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
+                        if (!match) return true;
+                        let [, h, m, period] = match;
+                        h = parseInt(h, 10); m = parseInt(m, 10);
+                        if (period.toUpperCase() === 'PM' && h !== 12) h += 12;
+                        if (period.toUpperCase() === 'AM' && h === 12) h = 0;
+                        const rideMin = h * 60 + m;
+                        const nowMin  = new Date().getHours() * 60 + new Date().getMinutes() + 15;
+                        return rideMin > nowMin;
+                      }).map(t => <option key={t}>{t}</option>)}
                     </select>
                   </div>
                 </div>
